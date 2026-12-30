@@ -28,3 +28,7 @@ Os PDFs em `livros/` e os textos de `js/indice.js` vêm dos livros de Naruto: Sh
 ## Imagens no tabuleiro
 
 PNG e WebP mantêm o fundo transparente. GIF, WebP animado e APNG entram inteiros, com movimento: até 9 MB para o mestre e 2,2 MB para jogadores. Clique em um prop, item ou token para ver as alças. Nos cantos muda o tamanho, nos lados estica e na bolinha gira. Shift estica pelo canto ou gira de 15 em 15 graus.
+
+## Dar além do NC
+
+O mestre tem "Dar aos jogadores" na lista de fichas (item, poder, jutsu próprio, aptidão, Ryos e pontos). O que ele dá não gasta os pontos da ficha. Em Opções, "Começar com mais do que o NC dá" vale para quem entrar e segue no link do convite, em `?r=`.

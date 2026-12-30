@@ -108,3 +108,4 @@ dialog{background:var(--indigo);color:var(--luz);border:1px solid var(--linha);b
 
 #linhas{position:absolute;left:0;top:0;pointer-events:none;overflow:visible;fill:none;stroke:var(--lua);opacity:.9}#linhas path{stroke-linecap:round}#linhas .ponta{fill:var(--lua);stroke:none}
 #preparos{flex:none;max-height:40%;overflow-y:auto;border-bottom:1px solid var(--linha)}.preparo{padding:.6rem;border-left:4px solid var(--lua)}.preparo+.preparo{border-top:1px solid var(--linha)}.preparo p{margin:.1rem 0}.preparo small{color:var(--nevoa)}.preparo .d{color:#a9d2ff}
+.cr-regras{border-left:4px solid var(--lua);padding:.4rem .8rem;background:var(--indigo)}#dar-c{min-height:210px}.dar-x a{color:var(--lua)}#dar-ef .conds{margin:.4rem 0}

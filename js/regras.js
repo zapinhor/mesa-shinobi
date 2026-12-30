@@ -30,6 +30,14 @@ export const pontosNC = nc => ({
   min: Math.max(0, Math.floor((nc - 3) / 2)), limite: Math.floor(nc / 2),
 });
 
+/** Extras que o mestre libera além do NC. `ryos` é o total com que se começa. */
+export const EXTRA = { atr: 'Pontos de atributo', per: 'Pontos de perícia', pod: 'Pontos de poder', apt: 'Aptidões grátis', soc: 'Pontos sociais', latr: 'Atributo máximo', lim: 'Limite de poder e perícia' };
+export const normExtra = x => ({ ...Object.fromEntries(Object.keys(EXTRA).map(k => [k, num(x?.[k], 0, -99, 999)])), ryos: num(x?.ryos, 100, 0, 1e6) });
+/** Pontos e limites de uma ficha: os do NC mais os extras. */
+export const pontosDe = f => { const p = pontosNC(f.nc), x = normExtra(f.extra); return { atr: p.atr + x.atr, per: p.per + x.per, pod: p.pod + x.pod, soc: Math.max(2, 2 * p.min) + x.soc, apt: 3 + x.apt, min: p.min, latr: f.nc + x.latr, limite: p.limite + x.lim }; };
+/** O que conta nos pontos de poder. Presente do mestre não conta. */
+export const gastoPoder = f => f.poderes.reduce((a, b) => a + Math.max(0, b.nivel - (b.gratis || 0)), 0) + 2 * Math.max(0, f.aptidoes.filter(a => !a.gratis).length - pontosDe(f).apt);
+
 export const uid = () => 'i' + Array.from(crypto.getRandomValues(new Uint8Array(6)), b => b.toString(36).padStart(2, '0')).join('').slice(0, 10); // começa com letra: id só de números mudaria a ordem das fichas
 export function rolar(faces) { // sem viés
   const teto = Math.floor(4294967296 / faces) * faces, a = new Uint32Array(1);
@@ -46,8 +54,8 @@ const id = v => typeof v === 'string' && /^[\w-]{1,40}$/.test(v) ? v : uid();
 const lista = (v, f) => (Array.isArray(v) ? v : []).slice(0, 80).filter(x => x && typeof x === 'object').map(f);
 export const NOVO = {
   ataques: x => ({ id: id(x.id), nome: txt(x.nome, 'Novo ataque', 80), hab: x.hab === 'cd' ? 'cd' : 'cc', base: ['for', 'des', 'esp', 'nenhum'].includes(x.base) ? x.base : 'for', dano: num(x.dano), acerto: num(x.acerto), fixo: num(x.fixo), crit: num(x.crit, 15, 4, 17), cha: num(x.cha, 0, 0), sta: num(x.sta, 0, 0), alcance: txt(x.alcance, '', 40), letal: boo(x.letal, true), area: boo(x.area), tecnica: boo(x.tecnica) }),
-  poderes: x => ({ id: id(x.id), nome: txt(x.nome, 'Novo poder', 80), nivel: num(x.nivel, 1), desc: txt(x.desc) }),
-  aptidoes: x => ({ id: id(x.id), nome: txt(x.nome, 'Nova aptidão', 80), desc: txt(x.desc) }),
+  poderes: x => ({ id: id(x.id), nome: txt(x.nome, 'Novo poder', 80), nivel: num(x.nivel, 1), gratis: num(x.gratis, 0, 0), desc: txt(x.desc) }),
+  aptidoes: x => ({ id: id(x.id), nome: txt(x.nome, 'Nova aptidão', 80), gratis: boo(x.gratis), desc: txt(x.desc) }),
   itens: x => {
     const i = { ...NOVO.ataques(x), id: id(x.id), nome: txt(x.nome, 'Novo item', 80), qtd: num(x.qtd, 1, 0), desc: txt(x.desc), cat: Object.hasOwn(CATS, x.cat) ? x.cat : 'outro', icone: txt(x.icone, '', 8), img: typeof x.img === 'string' && /^[\w-]{1,40}$/.test(x.img) ? x.img : '', equipado: boo(x.equipado), abs: num(x.abs, 0, 0) };
     for (const k in BONUS) i[k] = num(x[k]); for (const k in EN) i['r' + k] = num(x['r' + k]);
@@ -64,7 +72,7 @@ export function normalizar(r = {}) {
     idade: txt(r.idade, '', 20), tendencia: txt(r.tendencia, '', 40), capanga: boo(r.capanga), chefe: boo(r.chefe), acuidade: boo(r.acuidade), perAtr: boo(r.perAtr),
     besta: typeof r.besta === 'string' && /^[\w-]{1,40}$/.test(r.besta) ? r.besta : '', dureza: num(r.dureza), absorcao: num(r.absorcao, 0, 0), podeBloquear: boo(r.podeBloquear, true), sangra: num(r.sangra, 0, 0, 50),
     defesa: ['auto', 'perguntar', 'esq', 'cc', 'lm'].includes(r.defesa) ? r.defesa : r.tipo === 'npc' ? 'auto' : 'perguntar',
-    ryos: num(r.ryos, 100, 0, 1e9), notas: txt(r.notas, '', 20000), historia: txt(r.historia, '', 20000), notasMestre: txt(r.notasMestre, '', 20000),
+    ryos: num(r.ryos, 100, 0, 1e9), extra: normExtra(r.extra), notas: txt(r.notas, '', 20000), historia: txt(r.historia, '', 20000), notasMestre: txt(r.notasMestre, '', 20000),
     atr: {}, soc: { car: num(o('soc').car), man: num(o('soc').man) }, hcBase: {}, hcBonus: {}, per: {}, en: {}, cond: {}, desl: num(r.desl),
   };
   for (const k in ATR) f.atr[k] = num(o('atr')[k]);

@@ -25,8 +25,8 @@ const GOLPE = { Canhão: [2], Raio: [2], Flechas: [2], Orbe: [], Lança: [], Ric
 const DO_LIVRO = /^Efeitos escolhidos:\n(?:- .*\n?)*/;
 
 export function pontos(f) {
-  const p = R.pontosNC(f.nc), so = o => Object.values(o).reduce((a, b) => a + b, 0);
-  return { atributos: [so(f.atr), p.atr], combate: [so(f.hcBase), 12], pericias: [Object.values(f.per).reduce((a, b) => a + b.pts, 0), p.per], poderes: [f.poderes.reduce((a, b) => a + b.nivel, 0) + 2 * Math.max(0, f.aptidoes.length - 3), p.pod], social: [f.soc.car + f.soc.man, Math.max(2, 2 * p.min)] };
+  const p = R.pontosDe(f), so = o => Object.values(o).reduce((a, b) => a + b, 0);
+  return { atributos: [so(f.atr), p.atr], combate: [so(f.hcBase), 12], pericias: [Object.values(f.per).reduce((a, b) => a + b.pts, 0), p.per], poderes: [R.gastoPoder(f), p.pod], social: [f.soc.car + f.soc.man, p.soc] };
 }
 /** Bônus que algumas aptidões dão direto na ficha. */
 export function bonusApt(f) {
@@ -38,17 +38,28 @@ export function bonusApt(f) {
   }
   return b;
 }
+/** Ataque pronto para um efeito de dano de Ninpou ou elemento, ou null. */
+export function ataqueDoEfeito(p, e, f, id) {
+  const base = PODERES[p.nome.split(':')[0].trim()], g = base?.[5] && GOLPE[e]; if (!g) return null;
+  return R.NOVO.ataques({ id, nome: `${p.nome}: ${e}`, hab: 'cd', base: g[0] ? 'nenhum' : 'esp', dano: (g[0] || 1) * p.nivel + base[4], cha: p.nivel, tecnica: true, area: !!g[1], alcance: `${p.nome.startsWith('Doton') ? 5 + f.atr.esp : p.nome.startsWith('Raiton') ? 15 + 3 * f.atr.esp : 10 + 2 * f.atr.esp} m` });
+}
+/** Regras da mesa que vieram no link do convite: ?r=nc.atr.per.pod.apt.soc.latr.lim.ryos */
+export const linkRegras = c => { const x = R.normExtra(c.extra), l = [c.nc, ...Object.keys(R.EXTRA).map(k => x[k]), x.ryos].join('.'); return l === '4.0.0.0.0.0.0.0.100' ? '' : l; };
+export function lerRegras(q) { const v = (new URLSearchParams(q).get('r') || '').split('.').map(Number); return v.length === 9 && v.every(Number.isFinite) ? { nc: Math.min(60, Math.max(1, v[0] | 0)), extra: R.normExtra({ ...Object.fromEntries(Object.keys(R.EXTRA).map((k, i) => [k, v[i + 1]])), ryos: v[8] }) } : null; }
+/** Encaixa as regras do convite no rascunho, uma vez por convite diferente. */
+export function aplicarRegras(D, r) { const s = r && JSON.stringify(r); if (!r || D.regras === s) return D; const f = D.ficha; f.ryos = Math.max(0, f.ryos + r.extra.ryos - f.extra.ryos); f.extra = r.extra; f.nc = r.nc; f.nivel = R.nivelPorNC(r.nc); D.regras = s; return acertar(D); }
+const textoRegras = f => { const l = Object.entries(R.EXTRA).filter(([k]) => f.extra[k]).map(([k, n]) => `${n}: ${f.extra[k] > 0 ? '+' : ''}${f.extra[k]}`); if (f.extra.ryos !== 100) l.push(`Ryos iniciais: ${f.extra.ryos}`); return l.length ? `<p class="cr-regras"><b>O mestre desta mesa liberou:</b> ${esc(l.join('. '))}. Já está na conta dos pontos.</p>` : ''; };
 /** Refaz o que depende de escolhas: bônus de aptidão, textos dos poderes e ataques dos efeitos. */
 export function acertar(D) {
   const f = D.ficha, a = D.auto || { esq: 0, lm: 0, desl: 0, per: {} }, n = bonusApt(f);
   f.hcBonus.esq += n.esq - a.esq; f.hcBonus.lm += n.lm - a.lm; f.desl += n.desl - a.desl;
   for (const k in R.PER) f.per[k].bonus += (n.per[k] || 0) - (a.per[k] || 0);
   f.acuidade = f.aptidoes.some(x => semDetalhe(x.nome) === 'Acuidade'); D.auto = n;
-  f.ataques = f.ataques.filter(x => !x.id.startsWith('ef_'));
+  f.ataques = f.ataques.filter(x => !x.id.startsWith('ef_')); const idEf = (p, e) => `ef_${p.id}_${e.length}${e[0]}`.replace(/[^\w-]/g, 'x');
   for (const p of f.poderes) {
     const base = PODERES[p.nome.split(':')[0].trim()], ef = D.ef[p.id] ||= {}; if (!base?.[5]) continue;
     for (const k in ef) if (+k > p.nivel) delete ef[k];
-    const l = []; for (let i = 1; i <= p.nivel; i++) if (ef[i]) { l.push(`- Nível ${i}: ${ef[i]}`); const g = GOLPE[ef[i]]; if (g && !f.ataques.some(x => x.id === `ef_${p.id}_${ef[i].length}${ef[i][0]}`.replace(/[^\w-]/g, 'x'))) f.ataques.push(R.NOVO.ataques({ id: `ef_${p.id}_${ef[i].length}${ef[i][0]}`.replace(/[^\w-]/g, 'x'), nome: `${p.nome}: ${ef[i]}`, hab: 'cd', base: g[0] ? 'nenhum' : 'esp', dano: (g[0] || 1) * p.nivel + base[4], cha: p.nivel, tecnica: true, area: !!g[1], alcance: `${p.nome.startsWith('Doton') ? 5 + f.atr.esp : p.nome.startsWith('Raiton') ? 15 + 3 * f.atr.esp : 10 + 2 * f.atr.esp} m` })); }
+    const l = []; for (let i = 1; i <= p.nivel; i++) if (ef[i]) { l.push(`- Nível ${i}: ${ef[i]}`); const id = idEf(p, ef[i]), a = f.ataques.some(x => x.id === id) ? null : ataqueDoEfeito(p, ef[i], f, id); if (a) f.ataques.push(a); }
     p.desc = (l.length ? `Efeitos escolhidos:\n${l.join('\n')}\n` : '') + p.desc.replace(DO_LIVRO, '');
   }
   const cheio = {}; for (const k in R.EN) cheio[k] = f.en[k].at >= f.en[k].max;
@@ -65,10 +76,10 @@ export function lerRascunho() {
 export const guardarRascunho = d => local.gravar('rascunho', d);
 /** Lista do que ainda precisa de atenção: [passo, texto, grave]. */
 export function revisar(D) {
-  const f = D.ficha, r = [], p = pontos(f), lim = R.pontosNC(f.nc), nomes = { atributos: 'de atributo', combate: 'de combate', pericias: 'de perícia', poderes: 'de poder', social: 'sociais' };
+  const f = D.ficha, r = [], p = pontos(f), lim = R.pontosDe(f), nomes = { atributos: 'de atributo', combate: 'de combate', pericias: 'de perícia', poderes: 'de poder', social: 'sociais' };
   if (!f.nome.trim()) r.push(['conceito', 'Dê um nome ao personagem.', 1]);
   for (const k in p) { const s = p[k][1] - p[k][0]; if (s > 0) r.push([k, `${s === 1 ? 'Sobra 1 ponto' : `Sobram ${s} pontos`} ${nomes[k].replace(/ais$/, s === 1 ? 'al' : 'ais')}.`]); if (s < 0) r.push([k, `Você gastou ${-s} a mais nos pontos ${nomes[k]}.`, 1]); }
-  for (const k in R.ATR) { if (f.atr[k] > f.nc) r.push(['atributos', `${R.ATR[k]} passa do máximo, que é ${f.nc}.`, 1]); if (f.atr[k] < lim.min) r.push(['atributos', `${R.ATR[k]} precisa de pelo menos ${lim.min}.`, 1]); }
+  for (const k in R.ATR) { if (f.atr[k] > lim.latr) r.push(['atributos', `${R.ATR[k]} passa do máximo, que é ${lim.latr}.`, 1]); if (f.atr[k] < lim.min) r.push(['atributos', `${R.ATR[k]} precisa de pelo menos ${lim.min}.`, 1]); }
   if (Object.values(f.hcBase).reduce((a, v) => a + Math.max(0, 3 - v), 0) > 2) r.push(['combate', 'Só dá para mover 2 pontos entre as habilidades de combate.', 1]);
   for (const k in R.PER) { if (f.per[k].pts > lim.limite) r.push(['pericias', `${R.PER[k][0]} passa do limite de ${lim.limite} pontos.`, 1]); if (k === 'veneficio' && f.per[k].pts && !f.aptidoes.some(a => a.nome === 'Químico')) r.push(['aptidoes', 'Venefício precisa da aptidão Químico.', 1]); }
   for (const o of f.poderes) {
@@ -82,13 +93,13 @@ export function revisar(D) {
     const t = conferir(o ? o[3] : i?.[4], f); if (t.falta.length) r.push(['aptidoes', `${a.nome} precisa de ${t.falta.join('; ')}.`, 1]);
     if (VARIAS[n] && a.nome === n) r.push(['aptidoes', `Complete a escolha de ${n}.`]);
   }
-  if (f.aptidoes.length < 3) r.push(['aptidoes', `Você ainda pode pegar ${3 - f.aptidoes.length === 1 ? '1 aptidão' : `${3 - f.aptidoes.length} aptidões`} de graça.`]); else if (gratis < 3) r.push(['aptidoes', 'Pelo menos 3 das suas aptidões precisam estar entre as gratuitas.', 1]);
+  const ap = lim.apt; if (f.aptidoes.length < ap) r.push(['aptidoes', `Você ainda pode pegar ${ap - f.aptidoes.length === 1 ? '1 aptidão' : `${ap - f.aptidoes.length} aptidões`} de graça.`]); else if (gratis < 3) r.push(['aptidoes', 'Pelo menos 3 das suas aptidões precisam estar entre as gratuitas.', 1]);
   if (f.ryos < 0) r.push(['itens', 'Você gastou mais Ryos do que tem.', 1]);
   return r;
 }
 
 let D, aj, raiz, sair, filtro = { q: '', so: 'todas', grupo: 'Arremesso', cla: '' }, salvou = true;
-const faltam = k => { const p = k === 'aptidoes' ? [Math.min(3, D.ficha.aptidoes.length), 3] : pontos(D.ficha)[k]; if (!p || (k === 'combate' && p[0] === p[1])) return ''; const s = p[1] - p[0]; return s > 0 ? `<i>${s}</i>` : s < 0 ? `<i class="passou">${s}</i>` : '<i class="feito">ok</i>'; };
+const faltam = k => { const p = k === 'aptidoes' ? [Math.min(R.pontosDe(D.ficha).apt, D.ficha.aptidoes.length), R.pontosDe(D.ficha).apt] : pontos(D.ficha)[k]; if (!p || (k === 'combate' && p[0] === p[1])) return ''; const s = p[1] - p[0]; return s > 0 ? `<i>${s}</i>` : s < 0 ? `<i class="passou">${s}</i>` : '<i class="feito">ok</i>'; };
 const conta = k => { const [a, b] = pontos(D.ficha)[k], s = b - a; return `<p class="cr-conta ${s < 0 ? 'no' : ''}"><strong>${Math.abs(s)}</strong> ${s < 0 ? 'a mais do que pode' : s === 1 ? 'ponto para gastar' : 'pontos para gastar'}<small>${a} de ${b} usados</small></p>`; };
 const q = (id, t) => `<button type="button" class="cr-q" data-aj="${esc(id)}">${t}</button>`;
 const passo = (p, v, menos, mais, nome) => `<span class="cr-n"><button type="button" data-cr="n" data-p="${p}" data-d="-1" ${menos ? '' : 'disabled'} aria-label="Menos ${esc(nome)}">−</button><output>${v}</output><button type="button" data-cr="n" data-p="${p}" data-d="1" ${mais ? '' : 'disabled'} aria-label="Mais ${esc(nome)}">+</button></span>`;
@@ -99,24 +110,24 @@ const TELA = {
   conceito: f => {
     const c = claDaFicha(f), ls = filtro.cla === 'x' ? [] : CLAS.filter(x => !filtro.cla || x[3] === filtro.cla);
     return `<div class="cr-id"><button type="button" class="cr-foto" data-cr="foto">${D.img ? `<img src="${D.img}" alt="Foto do personagem">` : '<span>Escolher foto</span>'}</button><div class="campos">${texto('nome', 'Nome do personagem', 'nome', 'larga')}${texto('idade', 'Idade', 'nome')}${texto('vila', 'Vila', 'nome')}${texto('tendencia', 'Tendência', 'tendencia')}
-    <label class="cp" data-aj="nc"><span>NC da mesa</span><input type="number" min="1" max="60" data-c="nc" value="${f.nc}"></label>${texto('nivel', 'Patente', 'nivel')}</div></div><p class="nota">Pergunte ao mestre o NC da mesa. Se ele não disse nada, deixe 4, que é Genin.</p>
+    <label class="cp" data-aj="nc"><span>NC da mesa</span><input type="number" min="1" max="60" data-c="nc" value="${f.nc}"></label>${texto('nivel', 'Patente', 'nivel')}</div></div><p class="nota">Pergunte ao mestre o NC da mesa. Se ele não disse nada, deixe 4, que é Genin.</p>${textoRegras(f)}
     <h3>${q('cla', 'Clã ou hijutsu')}</h3><div class="cr-cla-atual">${c ? `<b>${esc(c[0])}</b> <button type="button" class="bt mini" data-cr="cla" data-n="">Tirar</button>` : `<label class="cp"><span>Escolha abaixo ou escreva um seu. Pode ficar sem.</span><input data-c="cla" maxlength="80" value="${esc(f.cla)}"></label>`}</div>
     <div class="fila cr-filtro">${[['', 'Todos'], ['cla', 'Clãs'], ['hijutsu', 'Hijutsus']].map(([k, n]) => `<button type="button" class="bt mini ${filtro.cla === k ? 'ativo' : ''}" data-cr="fcla" data-n="${k}">${n}</button>`).join('')}</div>
     <div class="cr-clas">${ls.map(x => `<button type="button" data-cr="cla" data-n="${esc(x[0])}" data-aj="cla:${esc(x[0])}" aria-pressed="${c === x}"><b>${esc(x[0])}</b><small>${esc(x[4])}</small></button>`).join('')}</div>
     <h3>${q('historia', 'História e personalidade')}</h3><textarea data-c="historia" rows="5" aria-label="História e personalidade" data-aj="historia">${esc(f.historia)}</textarea>`;
   },
   atributos: f => {
-    const lim = R.pontosNC(f.nc), d = { for: `Combate Corporal ${R.hc(f, 'cc')}`, des: `Combate à Distância ${R.hc(f, 'cd')}`, agi: `Esquiva ${R.hc(f, 'esq')}, anda ${R.deslocamento(f)} m`, per: `Ler Movimento ${R.hc(f, 'lm')}`, int: 'Perícias e ilusões', vig: `Vitalidade ${R.maxEn(f, 'vit')}, Stamina ${R.maxEn(f, 'sta')}`, esp: `Chakra ${R.maxEn(f, 'cha')}` };
-    return `${conta('atributos')}<p class="nota">Cada atributo vai até ${f.nc}${lim.min ? ` e precisa de pelo menos ${lim.min}` : ''}.</p><div class="cr-l">${Object.entries(R.ATR).map(([k, n]) => `<div class="cr-li" data-aj="atr.${k}">${q('atr.' + k, n)}<small>${d[k]}</small>${passo('atr.' + k, f.atr[k], f.atr[k] > 0, f.atr[k] < f.nc, n)}</div>`).join('')}</div>`;
+    const lim = R.pontosDe(f), d = { for: `Combate Corporal ${R.hc(f, 'cc')}`, des: `Combate à Distância ${R.hc(f, 'cd')}`, agi: `Esquiva ${R.hc(f, 'esq')}, anda ${R.deslocamento(f)} m`, per: `Ler Movimento ${R.hc(f, 'lm')}`, int: 'Perícias e ilusões', vig: `Vitalidade ${R.maxEn(f, 'vit')}, Stamina ${R.maxEn(f, 'sta')}`, esp: `Chakra ${R.maxEn(f, 'cha')}` };
+    return `${conta('atributos')}<p class="nota">Cada atributo vai até ${lim.latr}${lim.min ? ` e precisa de pelo menos ${lim.min}` : ''}.</p><div class="cr-l">${Object.entries(R.ATR).map(([k, n]) => `<div class="cr-li" data-aj="atr.${k}">${q('atr.' + k, n)}<small>${d[k]}</small>${passo('atr.' + k, f.atr[k], f.atr[k] > 0, f.atr[k] < lim.latr, n)}</div>`).join('')}</div>`;
   },
   combate: f => {
     const tirou = Object.values(f.hcBase).reduce((a, v) => a + Math.max(0, 3 - v), 0), soma = Object.values(f.hcBase).reduce((a, b) => a + b, 0), at = { cc: f.acuidade ? 'des' : 'for', cd: 'des', esq: 'agi', lm: 'per' };
     return `<p class="cr-conta"><strong>${12 - soma}</strong> ${soma === 12 ? 'para colocar' : 'ainda sem lugar'}<small>${tirou} de 2 movidos</small></p><p class="nota">Tire de uma habilidade para pôr em outra. É opcional.</p>
     <div class="cr-l">${Object.entries(R.HC).map(([k, n]) => `<div class="cr-li" data-aj="hc.${k}">${q('hc.' + k, n)}<small>Base ${f.hcBase[k]} + ${R.ATR[at[k]]} ${f.atr[at[k]]}${f.hcBonus[k] ? ` + ${f.hcBonus[k]} de aptidão` : ''} = <b>${R.hc(f, k)}</b></small>${passo('hcBase.' + k, f.hcBase[k], f.hcBase[k] > 3 || (f.hcBase[k] > 0 && tirou < 2), soma < 12, n)}</div>`).join('')}</div>`;
   },
-  pericias: f => { const lim = R.pontosNC(f.nc).limite, sobra = pontos(f).pericias; return `${conta('pericias')}<p class="nota">Até ${lim} em cada uma. O nível já soma metade do atributo.</p><div class="cr-l">${Object.entries(R.PER).map(([k, [n, a, t]]) => `<div class="cr-li" data-aj="per.${k}">${q('per.' + k, n)}<small>${R.ATR[a]}${t ? ', exige treino' : ''}. ${R.treinado(f, k) ? `Nível <b>${R.pericia(f, k)}</b>` : 'Ainda não usa'}</small>${passo(`per.${k}.pts`, f.per[k].pts, f.per[k].pts > 0, f.per[k].pts < lim && sobra[0] < sobra[1], n)}</div>`).join('')}</div>`; },
+  pericias: f => { const lim = R.pontosDe(f).limite, sobra = pontos(f).pericias; return `${conta('pericias')}<p class="nota">Até ${lim} em cada uma. O nível já soma metade do atributo.</p><div class="cr-l">${Object.entries(R.PER).map(([k, [n, a, t]]) => `<div class="cr-li" data-aj="per.${k}">${q('per.' + k, n)}<small>${R.ATR[a]}${t ? ', exige treino' : ''}. ${R.treinado(f, k) ? `Nível <b>${R.pericia(f, k)}</b>` : 'Ainda não usa'}</small>${passo(`per.${k}.pts`, f.per[k].pts, f.per[k].pts > 0, f.per[k].pts < lim && sobra[0] < sobra[1], n)}</div>`).join('')}</div>`; },
   poderes: f => {
-    const lim = R.pontosNC(f.nc).limite, p = pontos(f).poderes, sobra = p[1] - p[0], c = claDaFicha(f), tem = n => f.poderes.some(x => x.nome === n), ops = opcoesDe(c).filter(([, o]) => o[1] === 'pod');
+    const lim = R.pontosDe(f).limite, p = pontos(f).poderes, sobra = p[1] - p[0], c = claDaFicha(f), tem = n => f.poderes.some(x => x.nome === n), ops = opcoesDe(c).filter(([, o]) => o[1] === 'pod');
     const cartao = o => {
       const nome = o.nome.split(':')[0].trim(), b = PODERES[nome], k = opcoesDe(c).find(x => x[1][0] === o.nome), id = b ? 'pod:' + nome : k ? `opc:${k[0][0]}|${k[1][0]}` : 'poderes', ef = D.ef[o.id] || {};
       return `<section class="cr-pod" data-aj="${esc(id)}"><div class="cr-li">${q(id, esc(o.nome))}${precisa(b ? b[2] : k?.[1][3], f) || '<small></small>'}${passo(`poderes.${o.id}.nivel`, o.nivel, o.nivel > 1, o.nivel < lim && sobra > 0, o.nome)}</div>
@@ -129,8 +140,8 @@ const TELA = {
     <div class="fila"><button type="button" class="bt" data-cr="poder" data-n="Novo poder" ${sobra < 1 ? 'disabled' : ''}>Criar outro poder</button>${q('jutsus', 'Jutsus que todo ninja já sabe')}</div>`;
   },
   aptidoes: f => {
-    const p = pontos(f).poderes, sobra = p[1] - p[0], n = f.aptidoes.length, pode = n < 3 || sobra >= 2, c = claDaFicha(f), tem = x => f.aptidoes.some(a => semDetalhe(a.nome) === x || a.nome === x), cheio = x => tem(x) && !VARIAS[x];
-    return `<p class="cr-conta"><strong>${Math.max(0, 3 - n)}</strong> ${3 - n === 1 ? 'aptidão grátis' : 'aptidões grátis'} para escolher<small>${n > 3 ? `${n - 3} compradas com ponto de poder. ` : ''}${sobra} ${sobra === 1 ? 'ponto' : 'pontos'} de poder livres</small></p>
+    const p = pontos(f).poderes, sobra = p[1] - p[0], n = f.aptidoes.length, ap = R.pontosDe(f).apt, pode = n < ap || sobra >= 2, c = claDaFicha(f), tem = x => f.aptidoes.some(a => semDetalhe(a.nome) === x || a.nome === x), cheio = x => tem(x) && !VARIAS[x];
+    return `<p class="cr-conta"><strong>${Math.max(0, ap - n)}</strong> ${ap - n === 1 ? 'aptidão grátis' : 'aptidões grátis'} para escolher<small>${n > ap ? `${n - ap} compradas com ponto de poder. ` : ''}${sobra} ${sobra === 1 ? 'ponto' : 'pontos'} de poder livres</small></p>
     ${f.aptidoes.map(a => { const b = semDetalhe(a.nome), o = opcoesDe(c).find(x => x[1][0] === a.nome), id = o ? `opc:${o[0][0]}|${o[1][0]}` : 'apt:' + b, v = !o && VARIAS[b], d = a.nome.slice(b.length).replace(/^\s*\(|\)$/g, ''), per = v === 1 ? Object.values(R.PER).map(x => x[0]) : typeof v === 'object' ? Object.values(v) : null;
       return `<div class="cr-tem" data-aj="${esc(id)}">${tema(id) ? q(id, esc(a.nome)) : `<input data-c="aptidoes.${a.id}.nome" aria-label="Nome da aptidão" value="${esc(a.nome)}">`}${v ? `<label class="cp"><span>${typeof v === 'string' ? v : v === 1 ? 'Qual perícia?' : 'Qual atributo?'}</span>${per ? `<select data-cr-det="${a.id}"><option value="">Escolha</option>${per.map(x => `<option ${x === d ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>` : `<input data-cr-det="${a.id}" maxlength="40" value="${esc(d)}">`}</label>` : ''}<button type="button" class="bt mini fantasma" data-cr="tira" data-l="aptidoes" data-id="${a.id}" aria-label="Tirar ${esc(a.nome)}">Tirar</button></div>`; }).join('')}
     <div class="cr-busca"><label class="cp"><span>Procurar aptidão</span><input type="search" id="cr-q" value="${esc(filtro.q)}" autocomplete="off"></label><label class="cp"><span>Mostrar</span><select id="cr-so"><option value="todas">Todas</option><option value="posso" ${filtro.so === 'posso' ? 'selected' : ''}>Só as que já posso ter</option><option value="gratis" ${filtro.so === 'gratis' ? 'selected' : ''}>Só as gratuitas</option></select></label></div><div id="cr-lista">${listaApt(f, pode, cheio)}</div>
@@ -138,12 +149,12 @@ const TELA = {
   },
   itens: f => {
     const g = filtro.grupo;
-    return `<p class="cr-conta ${f.ryos < 0 ? 'no' : ''}"><strong>${f.ryos}</strong> Ryos<small>Você começa com 100 no NC 4</small></p><label class="ck"><input type="checkbox" id="cr-vila" ${D.vila ? 'checked' : ''}><span>A vila dá kunais, shurikens, senbons, tarjas e bombas de fumaça</span></label>
+    return `<p class="cr-conta ${f.ryos < 0 ? 'no' : ''}"><strong>${f.ryos}</strong> Ryos<small>Você começa com ${f.extra.ryos}</small></p><label class="ck"><input type="checkbox" id="cr-vila" ${D.vila ? 'checked' : ''}><span>A vila dá kunais, shurikens, senbons, tarjas e bombas de fumaça</span></label>
     <h3>O que você leva</h3>${f.itens.length ? f.itens.map(i => `<div class="cr-tem"><span class="ic">${esc(i.icone || '⚔️')}</span><span><b>${esc(i.nome)}</b>${i.qtd > 1 ? ` (${i.qtd})` : ''}<small>${esc(R.resumoItem(i, f) || i.desc)}</small></span><button type="button" class="bt mini fantasma" data-cr="devolve" data-id="${i.id}" aria-label="Devolver ${esc(i.nome)}">Devolver</button></div>`).join('') : '<p class="vazio">Nada ainda. Kunais e shurikens são um bom começo.</p>'}
     <h3>Loja</h3><div class="paginas">${Object.keys(PAG).map(k => `<button type="button" data-cr="grupo" data-n="${k}" aria-pressed="${k === g}">${k}</button>`).join('')}</div><div class="cr-ops">${Object.entries(LOJA).filter(([, x]) => x[0] === g).map(([n, x]) => { const pr = preco(x); return `<div class="cr-op">${`<b>${esc(n)}${x[2] > 1 ? ` (${x[2]})` : ''}</b>`}<small>${x[4].cat === 'arma' ? `Dano ${x[4].dano}${x[4].alcance ? `, alcance ${x[4].alcance}` : ''}. ` : ''}${esc(x[5])}</small><button type="button" class="bt mini" data-cr="compra" data-n="${esc(n)}" ${pr > f.ryos ? 'disabled' : ''}>${pr ? `Comprar por ${pr}` : 'Pegar de graça'}</button></div>`; }).join('')}</div>
     <div class="fila">${q('tabelaArmas', 'Tabela de armas')}${q('armas', 'Quem pode usar cada arma')}${q('armaduras', 'Armaduras')}${q('tabelaItens', 'Outros itens')}</div>`;
   },
-  social: f => { const p = pontos(f).social, lim = Math.max(2, R.pontosNC(f.nc).limite); return `${conta('social')}<div class="cr-l">${[['car', 'Carisma'], ['man', 'Manipulação']].map(([k, n]) => `<div class="cr-li" data-aj="soc.${k}">${q('soc.' + k, n)}<small>${k === 'car' ? 'Atuar e barganhar' : 'Blefar, intimidar e convencer'}</small>${passo('soc.' + k, f.soc[k], f.soc[k] > 0, f.soc[k] < lim && p[0] < p[1], n)}</div>`).join('')}</div><h3>${q('testesSociais', 'Seus testes sociais')}</h3><div class="cr-res">${Object.entries(R.SOC).map(([k, [n]]) => `<span>${n} <b>${R.social(f, k)}</b></span>`).join('')}</div>`; },
+  social: f => { const p = pontos(f).social, lim = Math.max(2, R.pontosDe(f).limite); return `${conta('social')}<div class="cr-l">${[['car', 'Carisma'], ['man', 'Manipulação']].map(([k, n]) => `<div class="cr-li" data-aj="soc.${k}">${q('soc.' + k, n)}<small>${k === 'car' ? 'Atuar e barganhar' : 'Blefar, intimidar e convencer'}</small>${passo('soc.' + k, f.soc[k], f.soc[k] > 0, f.soc[k] < lim && p[0] < p[1], n)}</div>`).join('')}</div><h3>${q('testesSociais', 'Seus testes sociais')}</h3><div class="cr-res">${Object.entries(R.SOC).map(([k, [n]]) => `<span>${n} <b>${R.social(f, k)}</b></span>`).join('')}</div>`; },
   revisao: f => {
     const r = revisar(D), g = r.filter(x => x[2]), l = r.filter(x => !x[2]), li = x => `<li><span>${esc(x[1])}</span><button type="button" class="bt mini" data-cr="ir" data-n="${x[0]}">Ir para ${PASSOS[x[0]]}</button></li>`;
     return `<div class="cr-fim">${D.img ? `<img src="${D.img}" alt="">` : ''}<div><h2>${esc(f.nome || 'Sem nome')}</h2><p>${esc([f.nivel, `NC ${f.nc}`, f.cla, f.vila].filter(Boolean).join(', '))}</p><p class="cr-res">${Object.entries(R.EN).map(([k, n]) => `<span>${n} <b>${f.en[k].max}</b></span>`).join('')}${Object.entries(R.HC).map(([k, n]) => `<span>${n} <b>${R.hc(f, k)}</b></span>`).join('')}</p></div></div>
@@ -157,7 +168,7 @@ function listaApt(f, pode, cheio) {
   const n = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''), b = n(filtro.q), c = claDaFicha(f);
   const tudo = [...opcoesDe(c).filter(([, o]) => o[1] === 'apt').map(([k, o]) => ({ n: o[0], g: `De ${k[0]}`, id: `opc:${k[0]}|${o[0]}`, pre: o[3], x: o[4], livre: 1 })), ...APT.map(a => ({ n: a[0], g: a[1] === 'Técnica' ? 'De técnica' : a[1] === 'Manobra' ? 'Manobras' : a[1] === 'Geral' ? 'Gerais' : a[1], id: 'apt:' + a[0], pre: a[4], x: a[5], livre: a[6] }))];
   const l = tudo.filter(o => (!b || n(`${o.n} ${o.x}`).includes(b)) && (filtro.so !== 'gratis' || o.livre) && (filtro.so !== 'posso' || !conferir(o.pre, f).falta.length)), gs = [...new Set(l.map(o => o.g))];
-  return gs.length ? gs.map(g => `<h3>${esc(g)}</h3><div class="cr-ops">${l.filter(o => o.g === g).map(o => { const falta = conferir(o.pre, f).falta.length; return `<div class="cr-op" data-aj="${esc(o.id)}">${q(o.id, esc(o.n))}<small>${esc(o.x.length > 110 ? o.x.slice(0, 107).replace(/\s\S*$/, '') + '…' : o.x)}</small>${precisa(o.pre, f)}<button type="button" class="bt mini" data-cr="apt" data-n="${esc(o.n)}" ${cheio(o.n) || !pode ? 'disabled' : ''}>${cheio(o.n) ? 'Escolhida' : falta ? 'Pegar mesmo assim' : f.aptidoes.length >= 3 ? 'Comprar por 2' : o.livre ? 'Pegar grátis' : 'Pegar'}</button></div>`; }).join('')}</div>`).join('') : '<p class="vazio">Nenhuma aptidão com esse filtro.</p>';
+  return gs.length ? gs.map(g => `<h3>${esc(g)}</h3><div class="cr-ops">${l.filter(o => o.g === g).map(o => { const falta = conferir(o.pre, f).falta.length; return `<div class="cr-op" data-aj="${esc(o.id)}">${q(o.id, esc(o.n))}<small>${esc(o.x.length > 110 ? o.x.slice(0, 107).replace(/\s\S*$/, '') + '…' : o.x)}</small>${precisa(o.pre, f)}<button type="button" class="bt mini" data-cr="apt" data-n="${esc(o.n)}" ${cheio(o.n) || !pode ? 'disabled' : ''}>${cheio(o.n) ? 'Escolhida' : falta ? 'Pegar mesmo assim' : f.aptidoes.length >= R.pontosDe(f).apt ? 'Comprar por 2' : o.livre ? 'Pegar grátis' : 'Pegar'}</button></div>`; }).join('')}</div>`).join('') : '<p class="vazio">Nenhuma aptidão com esse filtro.</p>';
 }
 
 const $ = s => raiz.querySelector(s);
@@ -180,7 +191,7 @@ const ACAO = {
   compra: b => { const n = b.dataset.n, x = LOJA[n], pr = preco(x), ja = D.ficha.itens.find(i => i.nome === n); if (ja && x[4].cat !== 'armadura') ja.qtd += x[2]; else D.ficha.itens.push(R.NOVO.itens({ icone: x[4].cat === 'arma' ? '⚔️' : '📦', cat: 'outro', letal: true, ...x[4], nome: n, qtd: x[2], desc: x[5], equipado: x[4].cat === 'arma' || x[4].cat === 'armadura' })); D.pago ||= {}; (D.pago[n] ||= []).push(pr); D.ficha.ryos -= pr; mudou(); },
   devolve: b => { const i = D.ficha.itens.find(x => x.id === b.dataset.id), x = LOJA[i.nome], q = x?.[2] || i.qtd; D.ficha.ryos += D.pago?.[i.nome]?.pop() ?? 0; i.qtd -= q; if (i.qtd <= 0) D.ficha.itens = D.ficha.itens.filter(x => x !== i); mudou(); },
   foto: () => $('#cr-arq-foto').click(), abrir: () => $('#cr-arq').click(), sair: () => fechar(), baixar: () => baixar(`ficha-${(D.ficha.nome || 'shinobi').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-')}.json`, { tipo: 'mesa-shinobi-ficha', ...D, usada: {} }),
-  zerar: b => { if (!b.dataset.certeza) { b.dataset.certeza = 1; b.textContent = 'Apagar tudo mesmo?'; return; } D = novoRascunho(); mudou(); desenhar(true); },
+  zerar: b => { if (!b.dataset.certeza) { b.dataset.certeza = 1; b.textContent = 'Apagar tudo mesmo?'; return; } D = aplicarRegras(novoRascunho(), lerRegras(location.search)); mudou(); desenhar(true); },
   ajuda: () => { const a = $('#cr-ajuda'), v = a.classList.toggle('aberta'); $('#cr-aj-bt').setAttribute('aria-expanded', v); titulo(); },
 };
 function titulo() { const a = $('#cr-ajuda').classList.contains('aberta'); $('#cr-aj-bt').textContent = a ? 'Fechar ajuda' : `Ajuda: ${aj.atual().t}`; }
@@ -188,7 +199,7 @@ function fechar() { salvar(); raiz.hidden = true; raiz.innerHTML = ''; sair(); }
 
 /** Abre o criador na tela inteira. `aoSair` volta para a entrada. */
 export function abrirCriador(el, aoSair) {
-  raiz = el; sair = aoSair; D = lerRascunho() || novoRascunho(); raiz.hidden = false;
+  raiz = el; sair = aoSair; D = aplicarRegras(lerRascunho() || novoRascunho(), lerRegras(location.search)); raiz.hidden = false;
   raiz.innerHTML = `<header><button type="button" class="bt" data-cr="sair">Voltar para a entrada</button><b id="cr-tit" class="titulo"></b><span id="cr-salvo" class="sub">Salva neste navegador</span><span class="vao"></span><button type="button" class="bt" data-cr="abrir">Abrir ficha .json</button><button type="button" class="bt" data-cr="baixar">Baixar .json</button></header>
   <nav id="cr-nav" aria-label="Passos da ficha"></nav><div id="cr-meio"></div><aside id="cr-ajuda" aria-label="Ajuda do livro"></aside><button type="button" id="cr-aj-bt" class="bt forte" data-cr="ajuda" aria-expanded="false"></button><input type="file" id="cr-arq-foto" accept="image/*" hidden><input type="file" id="cr-arq" accept=".json,application/json" hidden>`;
   aj = painelAjuda($('#cr-ajuda'), () => D.ficha); aj.mostrar(TEMA[D.passo]); aj.zerar(); aj.desenhar(); titulo(); desenhar(true);
@@ -212,4 +223,4 @@ export function abrirCriador(el, aoSair) {
     else try { const d = JSON.parse(await arq.text()); if (d.tipo !== 'mesa-shinobi-ficha' || !d.ficha) throw 0; const ant = local.ler('rascunho'); local.gravar('rascunho', { ...d, usada: {} }); const n = lerRascunho(); if (!n) { local.gravar('rascunho', ant); throw 0; } D = n; mudou(); desenhar(true); } catch { erro('Esse arquivo não é uma ficha feita aqui.'); }
   });
 }
-function lista() { const f = D.ficha, p = pontos(f).poderes, tem = x => f.aptidoes.some(a => semDetalhe(a.nome) === x || a.nome === x); $('#cr-lista').innerHTML = listaApt(f, f.aptidoes.length < 3 || p[1] - p[0] >= 2, x => tem(x) && !VARIAS[x]); }
+function lista() { const f = D.ficha, p = pontos(f).poderes, tem = x => f.aptidoes.some(a => semDetalhe(a.nome) === x || a.nome === x); $('#cr-lista').innerHTML = listaApt(f, f.aptidoes.length < R.pontosDe(f).apt || p[1] - p[0] >= 2, x => tem(x) && !VARIAS[x]); }

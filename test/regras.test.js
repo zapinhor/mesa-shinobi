@@ -156,3 +156,16 @@ test('preparo de ataque aparece para a mesa, sem vazar token oculto, e o mestre 
   m.acao(G, { t: 'atacar', ficha: fa.id, ataque: at, alvos: [l.id], por: 'j_ana' }); assert.deepEqual(fim, ['j_ana']); assert.ok(!m.duelos.has('j_ana'));
   if (m.S.pend.length) assert.equal(m.visao(Q('j_leo')).duelos.find(x => x.pend).atk, a.id); assert.ok(!JSON.stringify(m.exportar()).includes('duelos'));
 });
+import { linkRegras, lerRegras, aplicarRegras } from '../js/criador.js';
+test('mestre dá além do NC: presentes não gastam pontos e o convite leva as regras', () => {
+  const av = [], m = new Mesa(novoEstado('ABCDEF', 'M'), {}, { mudou() {}, fx() {}, aviso(q, t) { av.push(t); }, move() {} }), h = 'a'.repeat(64);
+  m.entrar('j_ana', 'Ana', h); const id = Object.keys(m.S.fichas)[0], f = () => m.S.fichas[id]; f().atr.esp = 4; f().poderes = [R.NOVO.poderes({ nome: 'Katon', nivel: 2, desc: 'nota' })];
+  m.acao({ key: 'j_ana' }, { t: 'dar', para: [id], ryos: 999 }); m.acao({ key: 'j_ana' }, { t: 'set', ficha: id, p: 'extra.atr', v: 50 }); m.acao({ key: 'j_ana' }, { t: 'set', ficha: id, p: `poderes.${f().poderes[0].id}.gratis`, v: 9 }); assert.deepEqual([f().ryos, f().extra.atr, f().poderes[0].gratis], [100, 0, 0]);
+  m.acao(G, { t: 'dar', para: [id], poder: { nome: 'Katon', nivel: 5, efeitos: [{ nome: 'Orbe', nivel: 2 }] } }); let p = f().poderes[0]; assert.deepEqual([f().poderes.length, p.nivel, p.gratis, R.gastoPoder(f())], [1, 5, 3, 2]); assert.match(p.desc, /Nível 2: Orbe\nnota$/); assert.equal(R.danoBase(f(), f().ataques.at(-1)), 9);
+  m.acao(G, { t: 'dar', para: [id], poder: { nome: 'Katon', nivel: 6 } }); assert.equal(f().ataques.filter(a => a.nome === 'Katon: Orbe').length, 1); assert.equal(R.danoBase(f(), f().ataques.at(-1)), 10);
+  const e0 = R.hc(f(), 'esq'); for (let i = 0; i < 2; i++) m.acao(G, { t: 'dar', para: [id], aptidao: { nome: 'Reflexos' } }); assert.equal(R.hc(f(), 'esq'), e0 + 1); assert.equal(f().aptidoes.length, 1); assert.match(av.at(-1), /já tem/);
+  m.acao(G, { t: 'dar', para: [id], jutsu: { nome: 'Raio Azul', ataque: { dano: 7, base: 'nenhum' } }, contar: true }); assert.equal(f().ataques.at(-1).nome, 'Raio Azul'); m.acao(G, { t: 'dar', para: [id], item: { nome: 'Espada', cat: 'arma', dano: 9, equipado: true } }); assert.equal(R.ataquesDe(f()).at(-1).dano, 9); assert.equal(R.gastoPoder(f()), 2);
+  m.acao(G, { t: 'cfg', extra: { atr: 6, lim: 2, ryos: 400 }, todos: true }); assert.deepEqual([f().extra.atr, f().ryos, R.pontosDe(f()).atr, R.pontosDe(f()).limite], [6, 400, 18, 4]);
+  const D = aplicarRegras(novoRascunho(), lerRegras('?r=' + linkRegras(m.S.cfg))); aplicarRegras(D, lerRegras('?r=' + linkRegras(m.S.cfg))); assert.deepEqual([D.ficha.ryos, pontos(D.ficha).atributos[1]], [400, 18]); D.ficha.ryos = 350; m.entrar('j_leo', 'Leo', h, D.ficha, true, true); assert.equal(m.S.fichas[m.S.jogadores.j_leo.ficha].ryos, 350);
+  m.entrar('j_bia', 'Bia', h, novoRascunho().ficha, true, true); const b = m.S.fichas[m.S.jogadores.j_bia.ficha]; assert.deepEqual([b.ryos, b.extra.atr], [400, 6]); const v = lerArquivo(JSON.parse(JSON.stringify(m.exportar()))).estado; assert.deepEqual([v.cfg, v.fichas[id].extra, v.fichas[id].poderes, v.fichas[id].aptidoes], [m.S.cfg, f().extra, f().poderes, f().aptidoes]); assert.equal(linkRegras(novoEstado('A', 'b').cfg), ''); assert.equal(lerRegras('?r=1.2'), null);
+});

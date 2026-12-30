@@ -1,6 +1,7 @@
 // Estado autoritativo da mesa. Roda só no navegador do mestre; jogadores mandam ações e recebem uma visão filtrada.
 import * as R from './regras.js';
 import { gerarNPC } from './npc.js';
+import { bonusApt, ataqueDoEfeito } from './criador.js';
 const { uid, rolar } = R;
 const IMG_OK = /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/;
 export const imagemValida = (s, max = 12e6) => typeof s === 'string' && s.length <= max && IMG_OK.test(s);
@@ -10,7 +11,7 @@ const T = (s, m = 300) => String(s ?? '').slice(0, m);
 export const novaCena = (nome = 'Cena 1') => ({ id: uid(), nome, img: '', w: 1980, h: 1210, cel: 110, ox: 0, oy: 0, grade: true, metro: 1, fog: null });
 export function novoEstado(codigo, mestre) {
   const c = novaCena();
-  return { v: 1, codigo, nome: `Mesa de ${mestre}`, mestre, cfg: { numeros: true, colado: true, nc: 4 }, cenas: [c], cena: c.id, tokens: [], fichas: {}, jogadores: {}, ini: { ativa: false, ordem: [], vez: 0, rodada: 1 }, log: [], pend: [], objs: [], acervo: [], sets: [], notas: [], fora: [] };
+  return { v: 1, codigo, nome: `Mesa de ${mestre}`, mestre, cfg: { numeros: true, colado: true, nc: 4, extra: R.normExtra() }, cenas: [c], cena: c.id, tokens: [], fichas: {}, jogadores: {}, ini: { ativa: false, ordem: [], vez: 0, rodada: 1 }, log: [], pend: [], objs: [], acervo: [], sets: [], notas: [], fora: [] };
 }
 const ID = v => typeof v === 'string' && /^[\w-]{1,40}$/.test(v);
 // Névoa: grade própria de '0' (coberto) e '1' (revelado), mais fina que a do mapa.
@@ -37,7 +38,7 @@ const normCena = c => ({ id: /^[\w-]{1,40}$/.test(c?.id) ? c.id : uid(), nome: T
 export function lerArquivo(j) {
   if (j?.app !== 'mesa-shinobi' || !j.estado || !Array.isArray(j.estado.cenas)) throw new Error('Este arquivo não é uma mesa salva por este site.');
   const e = j.estado, s = novoEstado(/^[A-Z0-9]{6}$/.test(e.codigo) ? e.codigo : 'AAAAAA', T(e.mestre, 40));
-  s.nome = T(e.nome, 80); s.cfg = { numeros: e.cfg?.numeros !== false, colado: e.cfg?.colado !== false, nc: lim(e.cfg?.nc, 1, 60, 4) };
+  s.nome = T(e.nome, 80); s.cfg = { numeros: e.cfg?.numeros !== false, colado: e.cfg?.colado !== false, nc: lim(e.cfg?.nc, 1, 60, 4), extra: R.normExtra(e.cfg?.extra) };
   s.cenas = e.cenas.map(normCena); if (!s.cenas.length) s.cenas = [novaCena()];
   s.cena = s.cenas.some(c => c.id === e.cena) ? e.cena : s.cenas[0].id;
   for (const f of Object.values(e.fichas || {})) { const n = R.normalizar(f); s.fichas[n.id] = n; }
@@ -73,7 +74,8 @@ export class Mesa {
     p.hash = hash;
     const antiga = S.fichas[p.ficha];
     if (!antiga || (editada && copia)) {
-      const f = R.normalizar(copia || { nome: p.nome, nc: S.cfg.nc, nivel: R.nivelPorNC(S.cfg.nc), en: {} });
+      const f = R.normalizar(copia || { nome: p.nome, nc: S.cfg.nc, nivel: R.nivelPorNC(S.cfg.nc), en: {}, ryos: S.cfg.extra.ryos, extra: S.cfg.extra });
+      if (!antiga || nova) { const x = antiga?.extra || S.cfg.extra; if (copia) f.ryos = Math.max(0, f.ryos + S.cfg.extra.ryos - f.extra.ryos); f.extra = { ...x }; for (const l of [f.poderes, f.aptidoes]) for (const y of l) y.gratis = l === f.poderes ? 0 : false; } else f.extra = antiga.extra;
       if (antiga) { f.id = antiga.id; f.notasMestre = antiga.notasMestre; f.img = (nova && this.guardarImg(copia.imgData, 3e6)) || antiga.img; this.sis(nova ? `${p.nome} trocou a ficha por outra que criou antes da mesa.` : `${p.nome} trouxe mudanças feitas na ficha enquanto a mesa estava fechada.`); }
       else { f.id = uid(); f.notasMestre = ''; f.img = this.guardarImg(copia?.imgData, 3e6); if (!copia) f.ataques = [R.NOVO.ataques({ nome: 'Soco', hab: 'cc', base: 'for', dano: 0, letal: false, alcance: '1 m' }), R.NOVO.ataques({ nome: 'Shurikens (3)', hab: 'cd', base: 'des', dano: 1, alcance: '20 m' })]; }
       f.tipo = 'pj'; f.dono = key; f.capanga = false; S.fichas[f.id] = f; p.ficha = f.id; if (antiga) this.soltarImg(antiga.img);
@@ -197,7 +199,7 @@ const SO_MESTRE = new Set(['besta', 'tipo', 'dono', 'id', 'img', 'capanga', 'che
 const ACOES = {
   set: [0, editar((m, f, a, q) => {
     const p = T(a.p, 120), v = a.v; if (!['string', 'number', 'boolean'].includes(typeof v)) return false;
-    if (['id', 'dono', 'tipo', 'img'].includes(p) || (!q.mestre && SO_MESTRE.has(p))) return false;
+    if (['id', 'dono', 'tipo', 'img'].includes(p) || (!q.mestre && (SO_MESTRE.has(p) || /^extra\.|\.gratis$/.test(p)))) return false;
     const cheio = {}; for (const k in R.EN) cheio[k] = f.en[k].at >= R.maxEn(f, k);
     if (/^cond\.\w+$/.test(p)) { const c = p.slice(5); if (!Object.hasOwn(R.COND, c)) return false; if (v) f.cond[c] = true; else delete f.cond[c]; return; }
     const antes = f.en.vit.at, intacta = f.itens.filter(i => i.absAt >= i.abs).map(i => i.id); if (!R.gravar(f, p, v)) return false;
@@ -373,7 +375,34 @@ const ACOES = {
   cenaSet: [1, (m, q, a) => { const c = m.cena; for (const k of ['nome', 'cel', 'ox', 'oy', 'grade', 'metro']) if (a[k] !== undefined) c[k] = a[k]; Object.assign(c, normCena(c)); }],
   cenaApagar: [1, (m, q, a) => { if (m.S.cenas.length < 2) return m.ev.aviso(q, 'A mesa precisa de pelo menos uma cena.'), false; const c = m.S.cenas.find(x => x.id === a.id); if (!c) return false; m.S.cenas = m.S.cenas.filter(x => x !== c); m.S.tokens = m.S.tokens.filter(t => t.cena !== c.id); m.S.objs = m.S.objs.filter(o => o.cena !== c.id); m.soltarImg(c.img); if (m.S.cena === c.id) ACOES.cenaIr[1](m, q, { id: m.S.cenas[0].id }); }],
   mapa: [1, (m, q, a) => { const i = m.guardarImg(a.data); if (!i) return m.ev.aviso(q, 'Não consegui usar essa imagem.'), false; const c = m.cena, v = c.img; c.img = i; c.w = lim(a.w, 200, 8000, c.w); c.h = lim(a.h, 200, 8000, c.h); c.cel = Math.max(24, Math.round(Math.max(c.w, c.h) / 18)); c.ox = c.oy = 0; if (c.fog) c.fog = { ...novaFog(c), on: c.fog.on }; m.soltarImg(v); const mx = c.w / c.cel - 1, my = c.h / c.cel - 1; for (const t of m.S.tokens) if (t.cena === c.id) { t.x = Math.max(0, Math.min(t.x, Math.floor(mx))); t.y = Math.max(0, Math.min(t.y, Math.floor(my))); } }],
-  cfg: [1, (m, q, a) => { if (typeof a.numeros === 'boolean') m.S.cfg.numeros = a.numeros; if (typeof a.colado === 'boolean') m.S.cfg.colado = a.colado; if (a.nc) m.S.cfg.nc = lim(a.nc, 1, 60, 4) | 0; if (typeof a.nome === 'string') m.S.nome = T(a.nome, 80) || m.S.nome; }],
+  /** O mestre dá coisas além da ficha. Poder e aptidão dados não gastam pontos. */
+  dar: [1, (m, q, a) => {
+    const fs = (Array.isArray(a.para) ? a.para : []).map(i => m.S.fichas[i]).filter(f => f && !f.besta), o = x => x && typeof x === 'object' ? x : null; if (!fs.length) return false; let que = '', falta = [];
+    for (const f of fs) {
+      const it = o(a.item), po = o(a.poder), ju = o(a.jutsu), ap = o(a.aptidao), ex = o(a.extra), n0 = que; que = '';
+      if (it) { const n = R.NOVO.itens({ ...it, id: undefined }), ig = f.itens.find(i => i.nome === n.nome && i.cat === n.cat && ['uso', 'outro'].includes(i.cat)); if (ig) ig.qtd += n.qtd; else if (f.itens.length < 80) f.itens.push(n); else { falta.push(f.nome); continue; } que = `${n.nome}${n.qtd > 1 ? ` (${n.qtd})` : ''}`; }
+      if (po) {
+        const nv = Math.round(lim(po.nivel, 1, 60, 1)), nome = T(po.nome, 80) || 'Poder'; let p = f.poderes.find(p => p.nome.toLowerCase() === nome.toLowerCase());
+        if (p) { p.gratis += Math.max(0, nv - p.nivel); p.nivel = Math.max(p.nivel, nv); } else if (f.poderes.length < 80) f.poderes.push(p = R.NOVO.poderes({ nome, nivel: nv, gratis: nv, desc: T(po.desc, 3000) })); else { falta.push(f.nome); continue; }
+        const linhas = [...p.desc.matchAll(/^- Nível (\d+): (.+)$/gm)].map(x => [+x[1], x[2]]); for (const e of Array.isArray(po.efeitos) ? po.efeitos.slice(0, 30) : []) if (o(e) && !linhas.some(l => l[1] === e.nome)) linhas.push([e.nivel | 0, T(e.nome, 40)]);
+        if (linhas.length) { p.desc = `Efeitos escolhidos:\n${linhas.map(l => `- Nível ${l[0]}: ${l[1]}`).join('\n')}\n${p.desc.replace(/^Efeitos escolhidos:\n(?:- .*\n?)*/, '')}`; for (const [, e] of linhas) { const n = ataqueDoEfeito(p, e, f), i = f.ataques.findIndex(x => x.nome === n?.nome); if (n && i >= 0) f.ataques[i] = { ...n, id: f.ataques[i].id, acerto: f.ataques[i].acerto }; else if (n && f.ataques.length < 80) f.ataques.push(n); } }
+        que = `${p.nome} nível ${p.nivel}`;
+      }
+      if (ju) { if (f.poderes.length >= 80 || f.ataques.length >= 80) { falta.push(f.nome); continue; } const p = R.NOVO.poderes({ nome: ju.nome, nivel: 1, gratis: 1, desc: T(ju.desc, 3000) }); f.poderes.push(p); if (o(ju.ataque)) f.ataques.push(R.NOVO.ataques({ ...ju.ataque, id: undefined, nome: p.nome })); que = p.nome; }
+      if (ap) {
+        const n = R.NOVO.aptidoes({ nome: ap.nome, desc: ap.desc, gratis: true }); if (f.aptidoes.some(x => x.nome.toLowerCase() === n.nome.toLowerCase()) || f.aptidoes.length >= 80) { falta.push(f.nome); continue; }
+        const v = bonusApt(f); f.aptidoes.push(n); const d = bonusApt(f); f.hcBonus.esq += d.esq - v.esq; f.hcBonus.lm += d.lm - v.lm; f.desl += d.desl - v.desl; for (const k in d.per) f.per[k].bonus += d.per[k] - (v.per[k] || 0); if (/^acuidade$/i.test(n.nome)) f.acuidade = true; que = n.nome;
+      }
+      if (a.ryos) { const r = Math.round(lim(a.ryos, -1e6, 1e6, 0)); f.ryos = Math.max(0, f.ryos + r); que = `${r} Ryos`; }
+      if (ex) { const l = []; for (const k in R.EXTRA) { const n = Math.round(lim(ex[k], -99, 999, 0)); if (n) { f.extra[k] += n; l.push(`${R.EXTRA[k]} ${n > 0 ? '+' : '−'}${Math.abs(n)}`); } } que = l.join(', '); }
+      if (!que) { que = n0; continue; } if (f.dono) m.ev.aviso({ key: f.dono }, `O mestre te deu: ${que}.`);
+    }
+    const quem = fs.filter(f => !falta.includes(f.nome)).map(f => f.nome).join(', '); if (falta.length) m.ev.aviso(q, `${falta.join(', ')} já tem isso ou está com a ficha cheia.`); if (!que || !quem) return false;
+    if (a.contar) m.sis(`${quem} recebeu ${que}.`); m.ev.aviso(q, `${quem} recebeu ${que}.`);
+  }],
+  cfg: [1, (m, q, a) => {
+    if (a.extra && typeof a.extra === 'object') { const v = m.S.cfg.extra, n = R.normExtra(a.extra); m.S.cfg.extra = n; if (a.todos) for (const f of Object.values(m.S.fichas)) if (f.dono) { for (const k in R.EXTRA) f.extra[k] += n[k] - v[k]; f.ryos = Math.max(0, f.ryos + n.ryos - v.ryos); f.extra.ryos = n.ryos; } }
+     if (typeof a.numeros === 'boolean') m.S.cfg.numeros = a.numeros; if (typeof a.colado === 'boolean') m.S.cfg.colado = a.colado; if (a.nc) m.S.cfg.nc = lim(a.nc, 1, 60, 4) | 0; if (typeof a.nome === 'string') m.S.nome = T(a.nome, 80) || m.S.nome; }],
   iniRolar: [1, (m) => {
     const o = m.S.tokens.filter(t => t.cena === m.S.cena && !foraDeJogo(m, t.id)).map(t => { const f = m.S.fichas[t.ficha], d = rolar(8); return { token: t.id, d, p: f.atr.agi + R.pericia(f, 'prontidao'), r: rolar(1000) }; }).map(x => ({ ...x, valor: x.d + x.p })).sort((a, b) => b.valor - a.valor || b.p - a.p || b.r - a.r);
     if (!o.length) return false; m.S.ini = { ativa: true, ordem: o.map(({ token, valor }) => ({ token, valor })), vez: 0, rodada: 1 }; m.sis('Iniciativa rolada. Começa a rodada 1.'); m.sangrar(m.S.tokens.find(t => t.id === o[0].token));
