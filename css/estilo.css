@@ -105,3 +105,6 @@ dialog{background:var(--indigo);color:var(--luz);border:1px solid var(--linha);b
 #alcas [data-alca=r]{top:calc(-30px/var(--zr,1));border-radius:50%;background:var(--lua);cursor:grab}#alcas.de-token [data-alca=r]{left:0;top:0}.objeto.sel{outline:0}
 @media(pointer:coarse){#alcas i{--t:calc(20px/var(--zr,1))}}
 .fora{display:inline-flex}.pj .capa{flex-wrap:wrap}
+
+#linhas{position:absolute;left:0;top:0;pointer-events:none;overflow:visible;fill:none;stroke:var(--lua);opacity:.9}#linhas path{stroke-linecap:round}#linhas .ponta{fill:var(--lua);stroke:none}
+#preparos{flex:none;max-height:40%;overflow-y:auto;border-bottom:1px solid var(--linha)}.preparo{padding:.6rem;border-left:4px solid var(--lua)}.preparo+.preparo{border-top:1px solid var(--linha)}.preparo p{margin:.1rem 0}.preparo small{color:var(--nevoa)}.preparo .d{color:#a9d2ff}

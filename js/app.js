@@ -55,6 +55,7 @@ async function abrirMestre(k) {
     move(t, q) { moverEl(t.id, t.x, t.y); for (const x of host.conns) if (x.key && x.key !== q.key && visivel(x, t) && t.cena === mesa.S.cena) host.mandar(x, { t: 'mv', id: t.id, x: t.x, y: t.y }); },
     acervo(id) { A.acSel = id; A.selO = ''; A.rolarForm = true; }, objeto(id) { A.selO = id; A.sel = ''; A.acSel = ''; }, set(id) { A.set = id; }, nota(id) { A.notaNova = id; },
     criada(id) { if (mesa.S.fichas[id]?.besta) { A.bestaSel = id; return; } A.selO = ''; if (A.doca !== 'besta') { A.doca = 'fichas'; A.abertas.add(id); A.rolarPara = id; } const t = mesa.tokenDe(id); if (t) A.sel = t.id; },
+    fimDuelo(key) { for (const x of host.conns) if (x.key === key) host.mandar(x, { t: 'du0' }); },
     expulsar(key) { for (const x of host.conns) if (x.key === key) { host.mandar(x, { t: 'no', txt: 'O mestre removeu você desta mesa.', fim: 1 }); setTimeout(() => x.close(), 500); } },
   });
   host = new Anfitriao(c.cod, {
@@ -68,7 +69,7 @@ async function abrirMestre(k) {
       } else if (d.t === 'a' && con.key) mesa.acao({ key: con.key }, d.a);
       else if (d.t === 'img?' && con.key) con.imgs.delete(d.id);
     },
-    saiu(con) { if (con.key && ![...host.conns].some(x => x.key === con.key)) { mesa.online.delete(con.key); transmitir(); } },
+    saiu(con) { if (con.key && ![...host.conns].some(x => x.key === con.key)) { mesa.online.delete(con.key); mesa.duelos.delete(con.key); transmitir(); desenhar(); } },
   });
   mostrarMesa(); transmitir();
 }
@@ -102,8 +103,8 @@ function abrirJogador(cod, nome, hash, novo, levar) {
     dado(d) {
       if (d.t === 'v') { A.V = d.v; if (!A.dentro) return; guardarCopia(false); if ($('#mesa').hidden) mostrarMesa(); desenhar(); }
       else if (d.t === 'as') { if (/^data:image\//.test(d.d)) { A.img.set(d.id, d.d); guardarCopia(false); desenhar(true); } }
-      else if (d.t === 'mv') moverEl(d.id, d.x, d.y); else if (d.t === 'fx') mostrarFx(d.e); else if (d.t === 'av') torrada(d.txt);
-      else if (d.t === 'ok') { A.rede = 'ok'; A.dentro = true; sessao(s); if (levar) { const r = lerRascunho(); if (r) { r.usada[cod] = true; guardarRascunho(r); } levar = null; } }
+      else if (d.t === 'mv') moverEl(d.id, d.x, d.y); else if (d.t === 'fx') mostrarFx(d.e); else if (d.t === 'av') torrada(d.txt); else if (d.t === 'du0') { A.duEnv = ''; FAZ.dueloFim(); }
+      else if (d.t === 'ok') { A.rede = 'ok'; A.dentro = true; A.duEnv = ''; sessao(s); if (levar) { const r = lerRascunho(); if (r) { r.usada[cod] = true; guardarRascunho(r); } levar = null; } }
       else if (d.t === 'no') { guest.fechar(); sessao(null); if (d.fim) local.gravar(kCopia(), null); A.V = null; telaEntrada(d.txt, 'jogador'); }
     },
   });
@@ -121,7 +122,7 @@ function enviar(a) {
 }
 
 // ---------- desenho ----------
-let ped; function desenhar(so) { if (ped) return; ped = requestAnimationFrame(() => { ped = 0; if (!A.V || $('#mesa').hidden) return; desenharTopo(); desenharDoca(); desenharQuadro(); desenharObjs(); desenharNevoa(); desenharAcoes(); desenharDadoGM(); desenharDuelo(); desenharIni(); desenharLog(); desenharDefesa(); }); }
+let ped; function desenhar(so) { if (ped) return; ped = requestAnimationFrame(() => { ped = 0; if (!A.V || $('#mesa').hidden) return; desenharTopo(); desenharDoca(); desenharQuadro(); desenharObjs(); desenharNevoa(); desenharAcoes(); desenharDadoGM(); desenharDuelo(); contarDuelo(); desenharPreparos(); desenharLinhas(); desenharIni(); desenharLog(); desenharDefesa(); }); }
 const html = (el, h) => { if (el._h !== h) { el._h = h; el.innerHTML = h; return true; } return false; };
 // Imagem grande vira endereço blob: o navegador não relê megabytes a cada redesenho e o GIF não recomeça.
 const blobs = new Map(), ERRO_IMG = e => e?.amigo || 'Não consegui abrir essa imagem.';
@@ -210,20 +211,20 @@ function desenharQuadro() {
   g.style.cssText = `background-size:${c.cel}px ${c.cel}px;background-position:${c.ox}px ${c.oy}px;${c.grade ? '' : 'display:none'}`; p.classList.toggle('sem-mapa', !c.img);
   html($('#convite'), V.off ? '<p><b>A mesa está fechada.</b> Assim que o mestre abrir, você entra sozinho. Enquanto isso, pode editar a sua ficha: as mudanças vão junto.</p>' : ''); $('#convite').hidden = !V.off;
   const k = c.id + c.w + 'x' + c.h; if (A.cenaVista !== k) { A.cenaVista = k; enquadrar(); }
-  const vivos = new Set(), vez = V.ini.daVez;
+  const vivos = new Set(), vez = V.ini.daVez, lados = confrontos(), atacam = new Set(lados.map(d => d.atk)), defendem = new Set(lados.flatMap(d => d.defs));
   for (const t of V.tokens) {
     vivos.add(t.id); let e = els.get(t.id); if (!e) { e = document.createElement('div'); e.dataset.token = t.id; els.set(t.id, e); $('#tokens').append(e); }
-    e.className = `token ${t.tipo}${t.capanga ? ' capanga' : ''}${t.chefe ? ' chefe' : ''}${t.oculto ? ' oculto' : ''}${t.id === A.sel ? ' sel' : ''}${t.id === vez ? ' vez' : ''}${t.est ? ' caiu' : ''}${A.mira?.alvos.has(t.id) || A.duelo.defs.includes(t.id) ? ' alvo' : ''}${A.duelo.atk === t.id ? ' atacante' : ''}${t.ficha ? ' meu' : ''}${t.livre && t.img ? ' livre' : ''}`; for (const [k, v] of [['--rot', (t.rot || 0) + 'deg'], ['--fx', t.fx ? -1 : 1], ['--fy', t.fy ? -1 : 1]]) e.style.setProperty(k, v);
+    e.className = `token ${t.tipo}${t.capanga ? ' capanga' : ''}${t.chefe ? ' chefe' : ''}${t.oculto ? ' oculto' : ''}${t.id === A.sel ? ' sel' : ''}${t.id === vez ? ' vez' : ''}${t.est ? ' caiu' : ''}${A.mira?.alvos.has(t.id) || defendem.has(t.id) ? ' alvo' : ''}${atacam.has(t.id) ? ' atacante' : ''}${t.ficha ? ' meu' : ''}${t.livre && t.img ? ' livre' : ''}`; for (const [k, v] of [['--rot', (t.rot || 0) + 'deg'], ['--fx', t.fx ? -1 : 1], ['--fy', t.fy ? -1 : 1]]) e.style.setProperty(k, v);
     e.tabIndex = 0; e.setAttribute('role', 'button'); e.setAttribute('aria-label', t.nome);
     if (arr?.alca && arr.b.id === t.id) continue; e.style.width = c.cel * t.tam + 'px'; e.style.fontSize = `max(${c.cel * .15}px, calc(10.5px / var(--z)))`; if (arr?.id !== t.id) por(e, t.x, t.y, c); e._xy = [t.x, t.y];
     const tags = [...t.cond.map(x => R.COND[x]?.n), t.sangra ? `Sangrando ${t.sangra}` : ''].filter(Boolean);
-    html(e, `${A.duelo.atk === t.id ? '<div class="papel a">Ataca</div>' : A.duelo.defs.includes(t.id) ? '<div class="papel d">Defende</div>' : ''}<div class="disco">${foto(t.img, t.nome)}${t.est ? `<em>${t.est}</em>` : ''}</div>${tags.length ? `<div class="tags">${esc(tags.slice(0, 2).join(', '))}${tags.length > 2 ? ` +${tags.length - 2}` : ''}</div>` : ''}<div class="placa"><span class="tn">${esc(t.nome)}</span>${(t.capanga ? ['vit'] : Object.keys(R.EN)).map(k => barra(k, ...t.en[k], t.num ? t.en[k].join('/') : t.en[k][0] + '%')).join('')}</div>`);
+    html(e, `${atacam.has(t.id) ? '<div class="papel a">Ataca</div>' : defendem.has(t.id) ? '<div class="papel d">Defende</div>' : ''}<div class="disco">${foto(t.img, t.nome)}${t.est ? `<em>${t.est}</em>` : ''}</div>${tags.length ? `<div class="tags">${esc(tags.slice(0, 2).join(', '))}${tags.length > 2 ? ` +${tags.length - 2}` : ''}</div>` : ''}<div class="placa"><span class="tn">${esc(t.nome)}</span>${(t.capanga ? ['vit'] : Object.keys(R.EN)).map(k => barra(k, ...t.en[k], t.num ? t.en[k].join('/') : t.en[k][0] + '%')).join('')}</div>`);
   }
   for (const [i, e] of els) if (!vivos.has(i)) { e.remove(); els.delete(i); }
   if (A.sel && !vivos.has(A.sel)) A.sel = '';
 }
 function por(e, x, y, c = A.V.cena) { e.style.transform = `translate(${c.ox + x * c.cel}px,${c.oy + y * c.cel}px)`; }
-function moverEl(id, x, y) { const e = els.get(id), t = A.V?.tokens.find(t => t.id === id); if (t) { t.x = x; t.y = y; } if (e && arr?.id !== id) por(e, x, y); }
+function moverEl(id, x, y) { const e = els.get(id), t = A.V?.tokens.find(t => t.id === id); if (t) { t.x = x; t.y = y; } if (e && arr?.id !== id) por(e, x, y); if (t) desenharLinhas(); }
 function aplicar() { const v = A.vista; $('#palco').style.transform = `translate(${v.x}px,${v.y}px) scale(${v.z})`; $('#palco').style.setProperty('--z', Math.max(.35, v.z)); $('#alcas').style.setProperty('--zr', v.z); }
 function enquadrar() { const q = $('#quadro').getBoundingClientRect(), c = A.V.cena, b = Math.max(62, $('#acoes').offsetHeight); if (!q.width) return; const z = Math.min(q.width / c.w, (q.height - b) / c.h) * .97; A.vista = { z, x: (q.width - c.w * z) / 2, y: (q.height - b - c.h * z) / 2 }; aplicar(); }
 function zoom(f, px, py) { const v = A.vista, q = $('#quadro').getBoundingClientRect(); px ??= q.width / 2; py ??= q.height / 2; const z = Math.min(4, Math.max(.12, v.z * f)); v.x = px - (px - v.x) * z / v.z; v.y = py - (py - v.y) * z / v.z; v.z = z; aplicar(); }
@@ -334,6 +335,23 @@ function desenharAcoes() {
   html($('#acoes'), `<div class="ac-quem">${t && !gm() ? foto(t.img, t.nome) : foto(f.img, f.nome)}<b>${esc(t && !gm() ? t.nome : f.nome)}</b></div>${t ? `<div class="ac-duelo">${t.ficha ? A.duelo.atk === t.id ? '<button class="bt" data-do="dueloSai" data-q="atk">Cancelar ataque</button>' : '<button class="bt forte" data-do="dueloAtk">Atacar</button>' : ''}${A.duelo.defs.includes(t.id) ? '<button class="bt" data-do="dueloSai" data-q="def">Cancelar defesa</button>' : '<button class="bt defende" data-do="dueloDef">Defender</button>'}</div>` : ''}<div class="ac-atq">${R.ataquesDe(f).map(a => `<button class="bt" data-do="mirar" data-f="${f.id}" data-id="${a.id}">${esc(a.nome)}${a.cha ? ` <small>${a.cha} chakra</small>` : ''}${a.sta ? ` <small>${a.sta} stamina</small>` : ''}</button>`).join('') || '<span class="dica">Sem ataques na ficha.</span>'}</div>
   ${gm() && t ? `<div class="ac-gm"><button class="bt mini" data-do="condicoes">Condições</button><button class="bt mini" data-do="tamanho" data-n="-1" aria-label="Diminuir token">Menor</button><button class="bt mini" data-do="tamanho" data-n="1" aria-label="Aumentar token">Maior</button><button class="bt mini" data-do="tkGira">Girar</button><button class="bt mini ${t.fx ? 'ativo' : ''}" data-do="tkVira" data-p="fx">Espelhar</button><button class="bt mini ${t.fy ? 'ativo' : ''}" data-do="tkVira" data-p="fy">Inverter</button>${t.img ? `<button class="bt mini ${t.livre ? 'ativo' : ''}" data-do="tkVira" data-p="livre" title="Tira o círculo e o fundo, para imagens transparentes">Sem moldura</button>` : ''}<button class="bt mini" data-do="ocultar">${t.oculto ? 'Mostrar' : 'Ocultar'}</button>${f.dono ? '' : '<button class="bt mini" data-do="sortear">Sortear ficha</button>'}<button class="bt mini" data-do="tirarToken">Tirar do mapa</button>${!f.dono && R.estado(f) ? `<button class="bt mini perigo" data-do="descartar" data-f="${f.id}">Descartar</button>` : ''}</div>` : ''}`);
 }
+/** O que eu marquei mais o que os outros estão preparando. */
+const meuDuelo = () => A.mira ? { atk: A.V.tokens.find(t => t.ficha === A.mira.ficha)?.id || '', defs: [...A.mira.alvos], ataque: A.mira.ataque, mod: A.mira.mod } : A.duelo;
+const confrontos = () => { const D = meuDuelo(); return [...(A.V.duelos || []).filter(d => !d.meu), ...(D.atk || D.defs.length ? [{ ...D, meu: true }] : [])]; };
+function contarDuelo() {
+  if (A.V.off || !gm() && !A.dentro) return; const D = meuDuelo(), a = D.atk || D.defs.length ? { atk: D.atk, defs: D.defs, ataque: D.ataque, mod: D.mod, def: D.def || '' } : { atk: '', defs: [] }, s = a.atk || a.defs.length ? JSON.stringify(a) : '';
+  if (s === (A.duEnv || '')) return; A.duEnv = s; enviar({ t: 'preparar', ...a });
+}
+function desenharLinhas() {
+  const V = A.V, c = V?.cena, s = $('#linhas'); if (!c) return; const tk = i => V.tokens.find(t => t.id === i), m = t => [c.ox + (t.x + t.tam / 2) * c.cel, c.oy + (t.y + t.tam / 2) * c.cel];
+  s.style.width = c.w + 'px'; s.style.height = c.h + 'px';
+  html(s, confrontos().flatMap(d => { const a = tk(d.atk); return !a ? [] : d.defs.map(tk).filter(t => t && t !== a).map(t => { const [x, y] = m(a), [u, v] = m(t), L = Math.hypot(u - x, v - y) || 1, r = t.tam * c.cel * .55, q = a.tam * c.cel * .5; if (L < r + q) return ''; const ex = (u - x) / L, ey = (v - y) / L, w = c.cel * .16, px = u - ex * r, py = v - ey * r, bx = px - ex * w * 2, by = py - ey * w * 2; return `<path d="M${x + ex * q} ${y + ey * q}L${bx} ${by}" stroke-width="${w * .55}"/><path class="ponta" d="M${px} ${py}L${bx - ey * w} ${by + ex * w}L${bx + ey * w} ${by - ex * w}Z"/>`; }); }).join(''));
+}
+function desenharPreparos() {
+  const V = A.V, e = $('#preparos'), l = (V.duelos || []).filter(d => !d.meu && !d.pend), n = i => V.tokens.find(t => t.id === i)?.nome || ''; e.hidden = !l.length;
+  html(e, l.map(d => { const f = V.fichas[V.tokens.find(t => t.id === d.atk)?.ficha], alvo = d.defs.map(n).join(', ');
+    return `<div class="preparo"><small>${esc(d.quem)} está preparando</small><p><b class="q">${esc(n(d.atk) || 'Alguém')}</b> ataca <b class="d">${esc(alvo || '…')}</b>${d.golpe ? ` com ${esc(d.golpe)}` : ''}</p>${gm() && d.de !== 'gm' ? `<div class="fila">${f && alvo && d.golpe ? `<button class="bt mini forte" data-do="rolarPor" data-de="${esc(d.de)}">Rolar por ${esc(d.quem)}</button>` : ''}<button class="bt mini" data-do="largarDuelo" data-de="${esc(d.de)}">Cancelar</button></div>` : ''}</div>`; }).join(''));
+}
 function desenharDuelo() {
   const V = A.V, D = A.duelo, e = $('#duelo'), tk = i => V.tokens.find(t => t.id === i);
   if (D.atk && !tk(D.atk)?.ficha) D.atk = ''; D.defs = D.defs.filter(tk);
@@ -427,6 +445,7 @@ const FAZ = {
   testar: (b, f) => { const { tipo, k } = b.dataset; janela(`Rolar ${b.textContent}`, `<div class="campos"><label class="cp"><span>Dificuldade (opcional)</span><input name="dif" type="number" min="1" autofocus></label><label class="cp"><span>Modificador</span><input name="mod" type="number" value="0"></label></div>${gm() ? '<label class="ck"><input type="checkbox" name="sec"><span>Rolar em segredo</span></label>' : ''}`, 'Rolar 2d8', d => enviar({ t: 'teste', ficha: f, tipo, k, dif: +d.dif || 0, mod: +d.mod || 0, sec: !!d.sec })); },
   mirar: (b, f) => mirar(b.dataset.f || f, b.dataset.id), disparar, largar: () => { A.mira = null; desenharMira(); desenhar(); },
   defender: b => { const e = $('#defesa'); enviar({ t: 'defender', id: e.dataset.id, token: e.dataset.token, def: b.dataset.def, mod: +$('#def-mod').value || 0, cha: +$('#def-cha').value || 0 }); $('#defesa').hidden = true; setTimeout(() => { defAtual = ''; desenhar(); }, 700); },
+  rolarPor: b => { const d = mesa.duelos.get(b.dataset.de), f = d && A.V.tokens.find(t => t.id === d.atk)?.ficha; if (f) enviar({ t: 'atacar', ficha: f, ataque: d.ataque, alvos: d.defs, mod: d.mod, por: b.dataset.de }); }, largarDuelo: b => enviar({ t: 'largarDuelo', de: b.dataset.de }),
   dueloSai: b => { const D = A.duelo; if (b.dataset.q === 'atk') { D.atk = D.ataque = ''; } else D.defs = D.defs.filter(i => i !== A.sel); D.def = ''; desenhar(); },
   dueloAtk: () => { const D = A.duelo; D.atk = A.sel; D.defs = D.defs.filter(i => i !== A.sel); D.ataque = ''; desenhar(); },
   dueloDef: () => { const D = A.duelo, V = A.V, i = A.sel; if (!i) return; if (D.atk === i) D.atk = ''; if (!gm() && !D.atk) D.atk = V.tokens.find(t => t.ficha && t.id !== i)?.id || ''; const f = V.fichas[V.tokens.find(t => t.id === D.atk)?.ficha], fa = f ? R.ataquesDe(f) : [], area = (fa.find(x => x.id === D.ataque) || fa[0])?.area; D.defs = D.defs.includes(i) ? area && D.defs.length > 1 ? D.defs.filter(x => x !== i) : D.defs : area ? [...D.defs, i] : [i]; D.def = ''; desenhar(); },
@@ -504,7 +523,7 @@ document.addEventListener('input', e => {
 document.addEventListener('change', e => { const i = e.target; if (i.id === 'du-atq') { A.duelo.ataque = i.value; A.duelo.def = ''; return desenhar(); } if (i.id === 'du-def') { A.duelo.def = i.value; return desenhar(); } if (i.id === 'cena-sel') { const v = i.value; $('#topo')._h = ''; return enviar(v === '+' ? { t: 'cenaNova' } : { t: 'cenaIr', id: v }); } if (i.id === 'nv-on') return enviar({ t: 'fog', op: 'on', v: i.checked }); const al = alvoDe(i); if (al) { descarregar((al.ficha || al.id) + i.dataset.p); setTimeout(() => desenhar(), 950); } });
 document.addEventListener('submit', e => { if (e.target.id === 'login') entrar(e); if (e.target.id === 'fala') { e.preventDefault(); const t = $('#fala-txt'); if (t.value.trim()) { enviar({ t: 'falar', txt: t.value, sec: $('#secreto').checked }); t.value = ''; $('#log').scrollTop = 1e9; } } });
 document.addEventListener('keydown', e => { if (e.key !== 'Escape' || $('#janela').open) return; if (A.mira) FAZ.largar(); else if (A.duelo.atk || A.duelo.defs.length) FAZ.dueloFim(); else if (A.V && (A.selO || A.sel) && !e.target.matches('input,textarea,select')) { A.selO = A.sel = ''; desenhar(); } });
-{ const m = matchMedia('(max-width:820px)'), f = () => m.matches ? $('#quadro').append($('#duelo')) : $('#lado').prepend($('#duelo')); m.addEventListener('change', f); f(); new ResizeObserver(() => $('#duelo').style.bottom = $('#acoes').offsetHeight + 'px').observe($('#acoes')); }
+{ const m = matchMedia('(max-width:820px)'), f = () => m.matches ? $('#quadro').append($('#duelo')) : $('#preparos').after($('#duelo')); m.addEventListener('change', f); f(); new ResizeObserver(() => $('#duelo').style.bottom = $('#acoes').offsetHeight + 'px').observe($('#acoes')); }
 { const p = $('#puxador'); const por = w => { w = Math.max(300, Math.min(innerWidth * .6, w)); $('#mesa').style.setProperty('--doca', w + 'px'); local.gravar('doca', Math.round(w)); }; p.addEventListener('pointerdown', e => { p.setPointerCapture(e.pointerId); p.onpointermove = m => por(m.clientX); }); p.addEventListener('pointerup', () => p.onpointermove = null); p.addEventListener('keydown', e => { const d = { ArrowLeft: -24, ArrowRight: 24 }[e.key]; if (d) por($('#doca').offsetWidth + d); }); }
 // o último campo tocado na ficha é o que a aba Livro explica
 for (const ev of ['focusin', 'click']) $('#doca').addEventListener(ev, e => { const i = e.target.closest('#d-fichas [data-p],#d-fichas [data-c],#d-fichas [data-do=testar],#d-besta [data-p]'); if (!i) return; const fid = i.closest('[data-ficha]')?.dataset.ficha; A.temaF = fid; A.tema = temaDoCampo(i.dataset.p || i.dataset.c || `${i.dataset.tipo}.${i.dataset.k}`, A.V?.fichas[fid]); });

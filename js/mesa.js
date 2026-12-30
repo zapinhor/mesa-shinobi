@@ -55,7 +55,7 @@ export function lerArquivo(j) {
 
 export class Mesa {
   /** ev: { mudou(), fx(evento, chaves|null), aviso(quem, texto), move(token, exceto) } */
-  constructor(estado, imagens, ev) { this.S = estado; this.img = imagens; this.ev = ev; this.online = new Set(); }
+  constructor(estado, imagens, ev) { this.S = estado; this.img = imagens; this.ev = ev; this.online = new Set(); this.duelos = new Map(); /* quem está preparando ataque; não é salvo */ }
   get cena() { return this.S.cenas.find(c => c.id === this.S.cena); }
   pode(q, f) { return !!f && (q.mestre || (q.key && f.dono === q.key)); }
   exportar() { return { app: 'mesa-shinobi', versao: 1, salvoEm: new Date().toISOString(), estado: this.S, imagens: this.usadas() }; }
@@ -154,6 +154,16 @@ export class Mesa {
   enxerga(q, t) { if (q.mestre || this.S.fichas[t.ficha]?.dono === q.key) return true; const c = this.S.cenas.find(c => c.id === t.cena); return !t.oculto && revelado(c, t.x, t.y, t.tam, t.tam); }
   enxergaObj(q, o) { return q.mestre || !o.oculto && revelado(this.S.cenas.find(c => c.id === o.cena), o.x, o.y, o.w, o.h); }
   /** O que cada pessoa pode ver. Fichas alheias, tokens ocultos e rolagens secretas não saem do navegador do mestre. */
+  /** Ataques em preparo ou esperando defesa, só com o que `q` enxerga. */
+  confrontos(q, vis) {
+    const S = this.S, r = [], quem = k => k === 'gm' ? 'Mestre' : S.jogadores[k]?.nome || '?', eu = q.mestre ? 'gm' : q.key, tk = i => S.tokens.find(t => t.id === i);
+    for (const [k, d] of this.duelos) {
+      const f = S.fichas[tk(d.atk)?.ficha], a = f && R.ataquesDe(f).find(x => x.id === d.ataque), defs = d.defs.filter(i => vis.has(i)); if (d.atk && !vis.has(d.atk) || !d.atk && !defs.length) continue;
+      r.push({ de: k, meu: k === eu, quem: quem(k), atk: d.atk, defs, golpe: k === 'gm' && !q.mestre ? '' : a?.nome || '', ...(q.mestre ? { mod: d.mod } : {}) });
+    }
+    for (const p of S.pend) { const t = this.tokenDe(p.ficha), defs = p.alvos.map(x => x.token).filter(i => vis.has(i)); if (t && vis.has(t.id) && defs.length) r.push({ de: 'p' + p.id, meu: false, quem: '', atk: t.id, defs, golpe: p.at.nome, pend: true }); }
+    return r;
+  }
   visao(q) {
     const S = this.S, g = q.mestre, fichas = {};
     for (const f of Object.values(S.fichas)) if (this.pode(q, f)) { fichas[f.id] = g ? f : { ...f, notasMestre: '' }; }
@@ -167,7 +177,7 @@ export class Mesa {
     return {
       nome: S.nome, codigo: S.codigo, cfg: S.cfg, cena: this.cena, cenas: g ? S.cenas.map(c => ({ id: c.id, nome: c.nome })) : [],
       objs: S.objs.filter(o => o.cena === S.cena && this.enxergaObj(q, o)).map(o => g || !o.trancado || !o.item ? o : { ...o, item: null }),
-      notas: g ? S.notas : S.notas.filter(n => n.pub), ...(g ? { acervo: S.acervo, sets: S.sets } : {}), fichas, tokens,
+      notas: g ? S.notas : S.notas.filter(n => n.pub), ...(g ? { acervo: S.acervo, sets: S.sets } : {}), fichas, tokens, duelos: this.confrontos(q, vis),
       jogadores: Object.entries(S.jogadores).map(([k, p]) => ({ key: k, nome: p.nome, ficha: g ? p.ficha : null, on: this.online.has(k) })),
       ini: { ...S.ini, ordem: S.ini.ordem.filter(o => vis.has(o.token)), daVez: vis.has(S.ini.ordem[S.ini.vez]?.token) ? S.ini.ordem[S.ini.vez].token : '' },
       log: S.log.filter(e => g || !e.sec || (e.de && e.de === q.key)).slice(-80).map(({ desf, ...e }) => g && desf ? { ...e, desfaz: true } : e),
@@ -226,7 +236,14 @@ const ACOES = {
     m.registrar({ t: 'livre', quem: m.nomeDe(q), exp: s.replace(/^\/r(oll)?\s*/i, ''), d, total, sec, de: q.key });
     m.fx({ t: 'dados', quem: m.nomeDe(q), titulo: ex.length === 1 && ex[0].fc ? (ex[0].q > 1 ? ex[0].q : '') + 'd' + ex[0].fc : 'Rolagem livre', sec, d, faces: fc, total, ok: null, txt: '' }, sec, q.key);
   }],
-  atacar: [0, (m, q, a) => m.iniciarAtaque(q, a)],
+  atacar: [0, (m, q, a) => { const r = m.iniciarAtaque(q, a); if (r !== false) { m.duelos.delete(q.mestre ? 'gm' : q.key); if (q.mestre && a.por && m.duelos.delete(a.por)) m.ev.fimDuelo?.(a.por); } return r; }],
+  /** Conta para a mesa quem está marcado para atacar e defender, antes de rolar. */
+  preparar: [0, (m, q, a) => {
+    const k = q.mestre ? 'gm' : q.key, tk = i => m.S.tokens.find(t => t.id === i && t.cena === m.S.cena && m.enxerga(q, t)); if (!k) return false;
+    const t = tk(a.atk), atk = t && m.pode(q, m.S.fichas[t.ficha]) ? t.id : '', defs = (Array.isArray(a.defs) ? a.defs : []).slice(0, 20).filter(tk);
+    if (!atk && !defs.length) return m.duelos.delete(k); m.duelos.set(k, { atk, defs, ataque: T(a.ataque, 40), mod: Math.round(lim(a.mod, -30, 30, 0)), def: T(a.def, 10) });
+  }],
+  largarDuelo: [1, (m, q, a) => { if (!m.duelos.delete(a.de)) return false; m.ev.fimDuelo?.(a.de); }],
   defender: [0, (m, q, a) => {
     const p = m.S.pend.find(x => x.id === a.id), x = p?.alvos.find(x => x.token === a.token && !x.def), o = x && m.S.fichas[x.ficha]; if (!m.pode(q, o)) return false;
     if (![...R.defesasValidas(o, p.at), 'tec'].includes(a.def)) return false;

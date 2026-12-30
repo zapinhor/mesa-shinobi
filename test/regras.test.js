@@ -146,3 +146,13 @@ test('jogador removido ou fora do mapa volta com a mesma ficha', () => {
   assert.equal(m.entrar('j_ana', 'Ana', h), null); assert.equal(Object.values(m.S.fichas)[0].ryos, 100); m.acao({ key: 'j_ana' }, { t: 'voltarJogador', key: 'j_ana' }); assert.equal(m.S.fora.length, 1);
   m.acao(G, { t: 'voltarJogador', key: 'j_ana' }); assert.deepEqual(Object.values(m.S.fichas).map(x => x.ryos), [77]); assert.equal(m.S.jogadores.j_ana.ficha, f.id); assert.equal(m.S.tokens.length, 1); assert.equal(m.S.tokens[0].ficha, f.id); assert.equal(m.entrar('j_ana', 'Ana', h), null); assert.equal(m.S.fora.length, 0);
 });
+test('preparo de ataque aparece para a mesa, sem vazar token oculto, e o mestre rola pelo jogador', () => {
+  const fim = [], m = new Mesa(novoEstado('ABCDEF', 'M'), {}, { mudou() {}, fx() {}, aviso() {}, move() {}, fimDuelo: k => fim.push(k) }), h = 'a'.repeat(64); m.entrar('j_ana', 'Ana', h); m.entrar('j_leo', 'Leo', h);
+  const [a, l] = m.S.tokens, fa = m.S.fichas[a.ficha], Q = k => ({ key: k }), at = fa.ataques[0].id;
+  m.acao(Q('j_ana'), { t: 'preparar', atk: l.id, defs: [a.id] }); assert.equal(m.visao(G).duelos[0].atk, ''); // não ataca com token alheio
+  m.acao(Q('j_ana'), { t: 'preparar', atk: a.id, defs: [l.id], ataque: at, mod: 2 }); const d = m.visao(G).duelos[0]; assert.deepEqual([d.quem, d.atk, d.defs, d.golpe, d.mod, d.meu], ['Ana', a.id, [l.id], 'Soco', 2, false]); assert.equal(m.visao(Q('j_leo')).duelos.length, 1); assert.equal(m.visao(Q('j_ana')).duelos[0].meu, true);
+  m.acao(Q('j_leo'), { t: 'largarDuelo', de: 'j_ana' }); assert.equal(m.duelos.size, 1);
+  m.acao(G, { t: 'npc', nc: 4, mapa: true, oculto: true }); const n = m.S.tokens[2]; m.acao(G, { t: 'preparar', atk: n.id, defs: [a.id] }); assert.equal(m.visao(Q('j_ana')).duelos.length, 1); assert.equal(m.visao(G).duelos.length, 2);
+  m.acao(G, { t: 'atacar', ficha: fa.id, ataque: at, alvos: [l.id], por: 'j_ana' }); assert.deepEqual(fim, ['j_ana']); assert.ok(!m.duelos.has('j_ana'));
+  if (m.S.pend.length) assert.equal(m.visao(Q('j_leo')).duelos.find(x => x.pend).atk, a.id); assert.ok(!JSON.stringify(m.exportar()).includes('duelos'));
+});
