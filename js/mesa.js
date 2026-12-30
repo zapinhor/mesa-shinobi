@@ -63,7 +63,7 @@ export class Mesa {
   registrar(e) { this.S.log.push({ id: uid(), ts: Date.now(), ...e }); if (this.S.log.length > 200) this.S.log.splice(0, this.S.log.length - 200); return this.S.log.at(-1); }
   sis(txt, x = {}) { return this.registrar({ t: 'sis', txt, ...x }); }
 
-  entrar(key, nome, hash, copia, editada) {
+  entrar(key, nome, hash, copia, editada, nova) {
     const S = this.S; let p = Object.hasOwn(S.jogadores, key) ? S.jogadores[key] : null;
     if (p && p.hash && p.hash !== hash) return 'Senha errada para esse nome. Se você esqueceu, peça ao mestre para liberar uma nova.';
     if (!p) { if (Object.keys(S.jogadores).length >= 30) return 'A mesa está cheia.'; p = S.jogadores[key] = { nome: T(nome, 40), hash, ficha: null }; this.sis(`${p.nome} entrou na mesa pela primeira vez.`); }
@@ -71,9 +71,9 @@ export class Mesa {
     const antiga = S.fichas[p.ficha];
     if (!antiga || (editada && copia)) {
       const f = R.normalizar(copia || { nome: p.nome, nc: S.cfg.nc, nivel: R.nivelPorNC(S.cfg.nc), en: {} });
-      if (antiga) { f.id = antiga.id; f.img = antiga.img; f.notasMestre = antiga.notasMestre; this.sis(`${p.nome} trouxe mudanças feitas na ficha enquanto a mesa estava fechada.`); }
+      if (antiga) { f.id = antiga.id; f.notasMestre = antiga.notasMestre; f.img = (nova && this.guardarImg(copia.imgData, 1.5e6)) || antiga.img; this.sis(nova ? `${p.nome} trocou a ficha por outra que criou antes da mesa.` : `${p.nome} trouxe mudanças feitas na ficha enquanto a mesa estava fechada.`); }
       else { f.id = uid(); f.notasMestre = ''; f.img = this.guardarImg(copia?.imgData, 1.5e6); if (!copia) f.ataques = [R.NOVO.ataques({ nome: 'Soco', hab: 'cc', base: 'for', dano: 0, letal: false, alcance: '1 m' }), R.NOVO.ataques({ nome: 'Shurikens (3)', hab: 'cd', base: 'des', dano: 1, alcance: '20 m' })]; }
-      f.tipo = 'pj'; f.dono = key; f.capanga = false; S.fichas[f.id] = f; p.ficha = f.id;
+      f.tipo = 'pj'; f.dono = key; f.capanga = false; S.fichas[f.id] = f; p.ficha = f.id; if (antiga) this.soltarImg(antiga.img);
     }
     this.colocar(p.ficha); this.online.add(key); this.ev.mudou(); return null;
   }

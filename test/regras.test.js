@@ -97,3 +97,27 @@ test('capanga normal tem ficha completa; opções do sorteio valem', () => {
   const f = gerarNPC({ nc: 8, fixos: { for: 8, vig: 0 }, vida: 'valor', vidaN: 77, estilo: 'ninjutsu', elem: 'Raiton' }); assert.equal(f.atr.for, 8); assert.equal(f.atr.vig, 0); assert.equal(f.en.vit.at, 77); assert.ok(f.poderes.some(p => p.nome === 'Raiton')); assert.equal(Object.values(f.atr).reduce((a, b) => a + b), 36);
   const m = mesa(); m.acao(G, { t: 'npc', nc: 4, papel: 'capanga', livro: true, nome: 'Zé', mapa: true }); const z = Object.values(m.S.fichas).find(x => x.nome === 'Zé'); assert.equal(z.en.vit.at, 1); m.acao(G, { t: 'npc', ficha: z.id, nc: 6, papel: 'capanga' }); const n = m.S.fichas[z.id]; assert.equal(n.nome, 'Zé'); assert.ok(n.en.vit.at >= 40); assert.equal(m.S.tokens.filter(t => t.ficha === z.id).length, 1);
   const a = m.S.jogadores.ana.ficha, antes = m.S.fichas[a]; m.acao(G, { t: 'npc', ficha: a, nc: 4 }); assert.equal(m.S.fichas[a], antes); });
+
+import { novoRascunho, acertar, revisar, pontos } from '../js/criador.js';
+import { tema, conferir, temaDoCampo, buscar, LIVROS } from '../js/ajuda.js';
+import { APT, CLAS, EFEITOS } from '../js/indice.js';
+test('criador: a ficha de exemplo do livro (p. 22) fecha certinho', () => {
+  const D = novoRascunho(), f = D.ficha; Object.assign(f, { nome: 'Exemplo', cla: 'Uchiha' });
+  Object.assign(f.atr, { des: 4, agi: 3, int: 2, vig: 1, esp: 2 }); Object.assign(f.hcBase, { cc: 3, cd: 4, esq: 4, lm: 1 }); f.soc.car = 2;
+  for (const k of ['acrobacia', 'escapar', 'furtividade', 'prestidigitacao']) f.per[k].pts = 2;
+  acertar(D); assert.deepEqual([R.maxEn(f, 'vit'), R.maxEn(f, 'cha'), R.hc(f, 'cd'), R.hc(f, 'esq'), R.hc(f, 'lm')], [33, 16, 8, 7, 1]);
+  for (const nome of ['Elemento Natural: Katon', 'Acuidade', 'Reflexos', 'Velocista', 'Especialista (arremesso)']) f.aptidoes.push(R.NOVO.aptidoes({ nome }));
+  acertar(D); acertar(D); assert.equal(R.hc(f, 'cc'), 7); assert.equal(R.hc(f, 'esq'), 8); assert.equal(R.deslocamento(f), 13); assert.deepEqual(pontos(f).poderes, [4, 4]); assert.deepEqual(revisar(D), []);
+  f.aptidoes = []; acertar(D); assert.equal(R.hc(f, 'esq'), 7); assert.equal(R.deslocamento(f), 12); assert.ok(revisar(D).length);
+});
+test('criador: efeito escolhido vira ataque e some junto com o poder', () => {
+  const D = novoRascunho(), f = D.ficha; f.atr.esp = 4; f.poderes = [R.NOVO.poderes({ nome: 'Katon', nivel: 2, desc: 'minha nota' })]; D.ef[f.poderes[0].id] = { 1: 'Canhão', 2: 'Orbe' }; acertar(D); acertar(D);
+  const a = f.ataques.filter(x => x.id.startsWith('ef_')); assert.deepEqual(a.map(x => R.danoBase(f, x)), [6, 6]); assert.match(f.poderes[0].desc, /Nível 2: Orbe\nminha nota$/); assert.equal(f.poderes[0].desc.match(/Efeitos escolhidos/g).length, 1);
+  f.poderes = []; acertar(D); assert.equal(f.ataques.length, 1);
+});
+test('ajuda: tudo do índice tem página dentro do livro e abre um tema', () => {
+  const max = { b: 285, g: 110, 1: 100, 2: 145 }, ids = [...APT.map(a => 'apt:' + a[0]), ...EFEITOS.map(e => 'ef:' + e[0]), ...CLAS.flatMap(c => ['cla:' + c[0], ...c[5].map(o => `opc:${c[0]}|${o[0]}`)])];
+  for (const i of ids) { const t = tema(i); assert.ok(t && LIVROS[t.b] && t.p > 0 && t.p <= max[t.b] && t.x.length > 10, i); for (const r of t.rel) assert.ok(tema(r), r); }
+  for (const k of ['atr.for', 'hcBase.cc', 'per.arte.pts', 'soc.car', 'soc.blefar', 'en.vit.at', 'ryos', 'cond.caido', 'nc', 'max.sta']) assert.ok(tema(temaDoCampo(k, R.normalizar({}))), k);
+  const f = R.normalizar({ atr: { des: 3 } }); assert.deepEqual(conferir('Destreza 3', f).falta, []); assert.deepEqual(conferir('Força ou Destreza 10', f).falta, ['Força ou Destreza 10']); assert.equal(buscar('sharingan')[0].t.includes('Sharingan'), true);
+});

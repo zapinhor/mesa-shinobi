@@ -16,3 +16,11 @@ Mesa de RPG em tempo real para Shinobi no Sho 4.1b. Site estático, sem servidor
 **Desenvolvimento:** `python3 -m http.server` para abrir e `npm test` para testar as regras.
 
 Regras baseadas em *Naruto: Shinobi no Sho*, de Diego "Fesant" Silva (CC BY-NC-SA 2.5 BR). Projeto de fã, sem fins comerciais. PeerJS é MIT.
+
+## Criar a ficha antes da mesa
+
+Na entrada, em "Sou jogador", o botão "Criar minha ficha antes de entrar" abre um criador em passos, com os pontos contados e a ajuda dos livros ao lado. A mesa não precisa estar aberta. O rascunho fica no navegador e também pode ser baixado em .json. Ao entrar na mesa, a ficha vai junto. Dentro da mesa, a aba Livro explica o último campo tocado e procura nos quatro livros.
+
+## Livros e licença
+
+Os PDFs em `livros/` e os textos de `js/indice.js` vêm dos livros de Naruto: Shinobi no Sho 4.1b, de Diego "Fesant" Silva, Ricardo "The Newbie" Oliveira e colaboradores (créditos completos dentro de cada PDF), sob a licença [Creative Commons BY-NC-SA 2.5 BR](https://creativecommons.org/licenses/by-nc-sa/2.5/br/). O uso aqui é sem fins comerciais. Os PDFs só foram reorganizados para abrir mais rápido, sem mudar o conteúdo; `js/indice.js` traz trechos encurtados e segue a mesma licença. Projeto de fã, sem ligação com os donos de Naruto.

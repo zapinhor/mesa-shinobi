@@ -5,24 +5,28 @@ import { lerMesa, salvarMesa, local, chave, resumo, novoCodigo, lerImagem, baixa
 import { esc, corpo, energias, barra, calc, estrutura } from './ficha.js';
 import { ESTILOS, PAPEIS, DISTRIB, VIDAS, ELEMENTOS } from './npc.js';
 import * as P from './paineis.js';
+import { painelAjuda, temaDoCampo } from './ajuda.js';
+import { abrirCriador, lerRascunho, guardarRascunho } from './criador.js';
 
 const $ = s => document.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const A = { papel: '', key: '', cod: '', V: null, img: new Map(), sel: '', abertas: new Set(), aba: {}, mira: null, rede: '', duelo: { atk: '', defs: [], ataque: '', def: '', mod: 0 }, doca: 'fichas', set: '', bestaSel: '', selO: '', acSel: '', nv: null, vista: { x: 0, y: 0, z: 1 }, cenaVista: '' };
 const gm = () => A.papel === 'mestre';
-let mesa, host, guest;
+let mesa, host, guest, livro;
 
 // ---------- entrada ----------
 function telaEntrada(erro = '', modo) {
   const cod = (location.hash.slice(1).match(/^[A-Za-z0-9]{6}$/) || [''])[0].toUpperCase();
   modo ||= $('#entrada').dataset.modo || (cod ? 'jogador' : 'mestre'); const m = $('#entrada'); m.dataset.modo = modo; m.hidden = false; $('#mesa').hidden = true;
-  const ant = Object.fromEntries($$('input', m).map(i => [i.name, i.value]));
+  const ant = Object.fromEntries($$('input:not([type=checkbox])', m).map(i => [i.name, i.value])), ras = modo === 'jogador' ? lerRascunho() : null, nomeR = ras && (ras.ficha.nome || 'sem nome');
   m.innerHTML = `<div class="ceu" aria-hidden="true"><svg viewBox="0 0 800 900" preserveAspectRatio="xMidYMax slice"><circle cx="520" cy="300" r="170" fill="#f0c24b"/><g fill="#1f2c52"><path d="M0 640 180 470 300 580 430 430 590 600 700 520 800 610V900H0Z"/></g><g fill="#141e38"><path d="M0 760h70v-50l-20-6 80-54 80 54-20 6v50h90v-90l-26-8 116-76 116 76-26 8v90h110v-40l-18-6 74-48 74 48-18 6v40H800V900H0Z"/></g></svg></div>
   <div class="porta"><h1>Mesa Shinobi</h1><p>Fichas, mapa e dados ao vivo para a sua mesa de Shinobi no Sho.</p>
   <div class="quem" role="tablist"><button role="tab" aria-selected="${modo === 'jogador'}" data-do="modo" data-modo="jogador">Sou jogador</button><button role="tab" aria-selected="${modo === 'mestre'}" data-do="modo" data-modo="mestre">Sou o mestre</button></div>
   <form id="login">${modo === 'jogador' ? `<label class="cp"><span>Código da mesa</span><input name="cod" required maxlength="6" minlength="6" autocapitalize="characters" autocomplete="off" value="${esc(ant.cod || cod)}"></label>` : ''}
   <label class="cp"><span>Nome</span><input name="nome" required maxlength="30" autocomplete="username" value="${esc(ant.nome || '')}"></label><label class="cp"><span>Senha</span><input name="senha" type="password" required minlength="3" maxlength="60" autocomplete="current-password"></label>
+  ${ras ? `<label class="ck"><input type="checkbox" name="levar" ${ras.usada[ant.cod || cod] ? '' : 'checked'}><span>Entrar com a ficha que criei: <b>${esc(nomeR)}</b></span></label>` : ''}
   <p class="erro" role="alert">${esc(erro)}</p><button class="bt forte">${modo === 'jogador' ? 'Entrar na mesa' : 'Abrir minha mesa'}</button></form>
-  <p class="nota">${modo === 'jogador' ? 'Primeira vez? O nome e a senha que você digitar criam a sua ficha. Não use uma senha que você usa em outro lugar.' : 'Primeira vez? O nome e a senha que você digitar criam a mesa. Ela fica salva neste navegador, então abra sempre no mesmo.'}</p>
+  ${modo === 'jogador' ? `<div class="antes"><button class="bt larga" data-do="criador">${ras ? 'Continuar minha ficha' : 'Criar minha ficha antes de entrar'}</button><p class="nota">${ras ? 'Se você já tem uma ficha nessa mesa, a que você criou aqui entra no lugar dela.' : 'Monte tudo com calma, com ajuda dos livros ao lado. A mesa não precisa estar aberta.'}</p></div>` : ''}
+  <p class="nota">${modo === 'jogador' ? 'Primeira vez na mesa? O nome e a senha que você digitar ficam sendo os seus. Não use uma senha que você usa em outro lugar.' : 'Primeira vez? O nome e a senha que você digitar criam a mesa. Ela fica salva neste navegador, então abra sempre no mesmo.'}</p>
   ${modo === 'mestre' ? '<button class="bt fantasma" data-do="abrirArquivo">Abrir mesa salva em .json</button>' : ''}</div>`;
 }
 async function entrar(e) {
@@ -32,7 +36,7 @@ async function entrar(e) {
     const contas = local.ler('mestres', {}), k = chave(nome); if (Object.hasOwn(contas, k) && contas[k].hash !== h) return telaEntrada('Senha errada para esse mestre.');
     if (!Object.hasOwn(contas, k)) { contas[k] = { nome, hash: h, cod: novoCodigo() }; local.gravar('mestres', contas); }
     abrirMestre(k);
-  } else abrirJogador(d.cod.toUpperCase(), nome, h, true);
+  } else abrirJogador(d.cod.toUpperCase(), nome, h, true, d.levar ? lerRascunho() : null);
 }
 function sessao(s) { local.gravar('sessao', s); }
 function mostrarMesa() { $('#entrada').hidden = true; $('#entrada').textContent = ''; $('#mesa').hidden = false; $('#mesa').className = gm() ? 'gm' : 'pj'; $('#mesa').dataset.painel = 'quadro'; const w = local.ler('doca'); if (w) $('#mesa').style.setProperty('--doca', w + 'px'); $('#fala-sec').hidden = !gm(); }
@@ -59,7 +63,7 @@ async function abrirMestre(k) {
       if (d.t === 'oi') {
         if (typeof d.nome !== 'string' || !d.nome.trim() || typeof d.hash !== 'string' || !/^[0-9a-f]{64}$/.test(d.hash)) return;
         const key = chave(d.nome), agora = Date.now(); con.erros = (con.erros || 0); if (con.erros > 5) return con.close();
-        const err = mesa.entrar(key, d.nome.trim(), d.hash, d.copia, !!d.editada); if (err) { con.erros++; return host.mandar(con, { t: 'no', txt: err }); }
+        const err = mesa.entrar(key, d.nome.trim(), d.hash, d.copia, !!d.editada, !!d.nova); if (err) { con.erros++; return host.mandar(con, { t: 'no', txt: err }); }
         con.key = key; con.imgs = new Set(); host.mandar(con, { t: 'ok' }); transmitir();
       } else if (d.t === 'a' && con.key) mesa.acao({ key: con.key }, d.a);
       else if (d.t === 'img?' && con.key) con.imgs.delete(d.id);
@@ -84,13 +88,13 @@ let tTx; function transmitir() {
 
 // ---------- jogador ----------
 const kCopia = () => `copia.${A.cod}.${A.key}`;
-function abrirJogador(cod, nome, hash, novo) {
+function abrirJogador(cod, nome, hash, novo, levar) {
   const key = chave(nome); Object.assign(A, { papel: 'jogador', key, cod, nome, hash, rede: 'ligando', img: new Map(), V: null, dentro: false });
   const s = { papel: 'jogador', cod, nome, hash }; history.replaceState(null, '', location.pathname + location.search + '#' + cod);
   const copia = local.ler(kCopia());
   if (copia && copia.hash === hash) { offline(copia.ficha); mostrarMesa(); desenhar(); } else if (novo) { $('#login button').textContent = 'Procurando a mesa…'; } else { telaEntrada(); }
   guest = new Convidado(cod, {
-    aberto() { const c = local.ler(kCopia()), b = c && c.hash === hash ? c : null; guest.mandar({ t: 'oi', nome, hash, copia: b ? { ...b.ficha, imgData: b.img } : null, editada: !!b?.editada }); },
+    aberto() { const c = local.ler(kCopia()), b = c && c.hash === hash ? c : null; guest.mandar(levar ? { t: 'oi', nome, hash, copia: { ...levar.ficha, nome: levar.ficha.nome.trim() || nome, imgData: levar.img }, editada: true, nova: true } : { t: 'oi', nome, hash, copia: b ? { ...b.ficha, imgData: b.img } : null, editada: !!b?.editada }); },
     estado(e, m) {
       A.rede = 'fora'; A.motivo = m; A.dentro = false; fecharDefesa(); if (A.V) { const f = Object.values(A.V.fichas)[0]; if (f) offline(f); desenhar(); }
       else { guest.fechar(); telaEntrada(m === 'ausente' ? 'Não achei essa mesa aberta. Confira o código e veja se o mestre já abriu o site.' : 'Não consegui conectar ao mestre. Tente de novo ou troque de rede (Wi-Fi ou dados móveis).'); }
@@ -99,7 +103,7 @@ function abrirJogador(cod, nome, hash, novo) {
       if (d.t === 'v') { A.V = d.v; if (!A.dentro) return; guardarCopia(false); if ($('#mesa').hidden) mostrarMesa(); desenhar(); }
       else if (d.t === 'as') { if (/^data:image\//.test(d.d)) { A.img.set(d.id, d.d); guardarCopia(false); desenhar(true); } }
       else if (d.t === 'mv') moverEl(d.id, d.x, d.y); else if (d.t === 'fx') mostrarFx(d.e); else if (d.t === 'av') torrada(d.txt);
-      else if (d.t === 'ok') { A.rede = 'ok'; A.dentro = true; sessao(s); }
+      else if (d.t === 'ok') { A.rede = 'ok'; A.dentro = true; sessao(s); if (levar) { const r = lerRascunho(); if (r) { r.usada[cod] = true; guardarRascunho(r); } levar = null; } }
       else if (d.t === 'no') { guest.fechar(); sessao(null); if (d.fim) local.gravar(kCopia(), null); A.V = null; telaEntrada(d.txt, 'jogador'); }
     },
   });
@@ -130,8 +134,9 @@ function desenharTopo() {
 
 const recentes = new Map();
 function desenharDoca() {
-  const V = A.V, abas = gm() ? { fichas: 'Fichas', besta: 'Bestiário', cena: 'Itens e props', notas: 'Notas' } : { fichas: 'Ficha', notas: 'Notas' }; if (!abas[A.doca]) A.doca = 'fichas';
-  html($('#abas-doca'), Object.entries(abas).map(([k, n]) => `<button data-do="doca" data-aba="${k}" aria-pressed="${k === A.doca}">${n}</button>`).join('')); for (const k of ['fichas', 'besta', 'cena', 'notas']) $('#d-' + k).hidden = k !== A.doca;
+  const V = A.V, abas = gm() ? { fichas: 'Fichas', besta: 'Bestiário', cena: 'Itens e props', notas: 'Notas', livro: 'Livro' } : { fichas: 'Ficha', notas: 'Notas', livro: 'Livro' }; if (!abas[A.doca]) A.doca = 'fichas';
+  html($('#abas-doca'), Object.entries(abas).map(([k, n]) => `<button data-do="doca" data-aba="${k}" aria-pressed="${k === A.doca}">${n}</button>`).join('')); for (const k of ['fichas', 'besta', 'cena', 'notas', 'livro']) $('#d-' + k).hidden = k !== A.doca;
+  if (A.doca === 'livro') { livro ||= painelAjuda($('#d-livro'), () => A.V?.fichas[A.temaF] || (gm() ? null : Object.values(A.V?.fichas || {})[0])); if (A.tema) { livro.mostrar(A.tema); A.tema = ''; } }
   const url = i => A.img.get(i), fs = Object.values(V.fichas).filter(f => !f.besta);
   if (A.doca === 'fichas') desenharCartas($('#d-fichas'), gm() ? [['Jogadores', fs.filter(f => f.dono), 'Mande o convite para os jogadores. Cada um que entrar aparece aqui com a ficha completa.'], ['NPCs', fs.filter(f => !f.dono), 'Use Criar NPC ou puxe alguém do bestiário.']] : [['', fs, '']]);
   if (A.doca === 'besta') { const d = $('#d-besta'); if (!d.children.length) d.innerHTML = '<div></div><div class="besta-ficha"></div>'; html(d.children[0], P.besta(V, A, foto)); const f = V.fichas[A.bestaSel]; if (f?.besta) A.abertas.add(f.id); desenharCartas(d.children[1], [['', f?.besta ? [f] : [], '']]); }
@@ -370,6 +375,7 @@ async function carregarArquivo(file) {
 const data = () => new Date().toLocaleDateString('sv').replaceAll('/', '-'), limpo = s => s.normalize('NFD').replace(/[^\w -]/g, '').trim().replace(/\s+/g, '-').toLowerCase() || 'mesa';
 
 const FAZ = {
+  criador: () => { $('#entrada').hidden = true; abrirCriador($('#criador'), () => telaEntrada('', 'jogador')); },
   modo: b => telaEntrada('', b.dataset.modo), painel: b => { $('#mesa').dataset.painel = b.dataset.painel; if (b.dataset.painel === 'quadro' && A.V) requestAnimationFrame(enquadrar); },
   zoom: b => zoom(+b.dataset.n), enquadrar: () => enquadrar(),
   abrir: (b, f) => { A.abertas.has(f) ? A.abertas.delete(f) : A.abertas.add(f); desenhar(); }, aba: (b, f) => { A.aba[f] = b.dataset.aba; desenhar(); },
@@ -450,6 +456,8 @@ document.addEventListener('submit', e => { if (e.target.id === 'login') entrar(e
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && A.mira) FAZ.largar(); });
 { const m = matchMedia('(max-width:820px)'), f = () => m.matches ? $('#quadro').append($('#duelo')) : $('#lado').prepend($('#duelo')); m.addEventListener('change', f); f(); new ResizeObserver(() => $('#duelo').style.bottom = $('#acoes').offsetHeight + 'px').observe($('#acoes')); }
 { const p = $('#puxador'); const por = w => { w = Math.max(300, Math.min(innerWidth * .6, w)); $('#mesa').style.setProperty('--doca', w + 'px'); local.gravar('doca', Math.round(w)); }; p.addEventListener('pointerdown', e => { p.setPointerCapture(e.pointerId); p.onpointermove = m => por(m.clientX); }); p.addEventListener('pointerup', () => p.onpointermove = null); p.addEventListener('keydown', e => { const d = { ArrowLeft: -24, ArrowRight: 24 }[e.key]; if (d) por($('#doca').offsetWidth + d); }); }
+// o último campo tocado na ficha é o que a aba Livro explica
+for (const ev of ['focusin', 'click']) $('#doca').addEventListener(ev, e => { const i = e.target.closest('#d-fichas [data-p],#d-fichas [data-c],#d-fichas [data-do=testar],#d-besta [data-p]'); if (!i) return; const fid = i.closest('[data-ficha]')?.dataset.ficha; A.temaF = fid; A.tema = temaDoCampo(i.dataset.p || i.dataset.c || `${i.dataset.tipo}.${i.dataset.k}`, A.V?.fichas[fid]); });
 $('#dados').addEventListener('click', () => { $('#dados').hidden = true; });
 addEventListener('pagehide', persistir); document.addEventListener('visibilitychange', () => { if (document.hidden) persistir(); });
 
