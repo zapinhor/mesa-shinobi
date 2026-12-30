@@ -30,7 +30,7 @@ export const pontosNC = nc => ({
   min: Math.max(0, Math.floor((nc - 3) / 2)), limite: Math.floor(nc / 2),
 });
 
-export const uid = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), b => b.toString(36).padStart(2, '0')).join('').slice(0, 10);
+export const uid = () => 'i' + Array.from(crypto.getRandomValues(new Uint8Array(6)), b => b.toString(36).padStart(2, '0')).join('').slice(0, 10); // começa com letra: id só de números mudaria a ordem das fichas
 export function rolar(faces) { // sem viés
   const teto = Math.floor(4294967296 / faces) * faces, a = new Uint32Array(1);
   do crypto.getRandomValues(a); while (a[0] >= teto);

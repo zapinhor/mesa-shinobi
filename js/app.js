@@ -138,7 +138,7 @@ function desenharDoca() {
   html($('#abas-doca'), Object.entries(abas).map(([k, n]) => `<button data-do="doca" data-aba="${k}" aria-pressed="${k === A.doca}">${n}</button>`).join('')); for (const k of ['fichas', 'besta', 'cena', 'notas', 'livro']) $('#d-' + k).hidden = k !== A.doca;
   if (A.doca === 'livro') { livro ||= painelAjuda($('#d-livro'), () => A.V?.fichas[A.temaF] || (gm() ? null : Object.values(A.V?.fichas || {})[0])); if (A.tema) { livro.mostrar(A.tema); A.tema = ''; } }
   const url = i => A.img.get(i), fs = Object.values(V.fichas).filter(f => !f.besta);
-  if (A.doca === 'fichas') desenharCartas($('#d-fichas'), gm() ? [['Jogadores', fs.filter(f => f.dono), 'Mande o convite para os jogadores. Cada um que entrar aparece aqui com a ficha completa.'], ['NPCs', fs.filter(f => !f.dono), 'Use Criar NPC ou puxe alguém do bestiário.']] : [['', fs, '']]);
+  if (A.doca === 'fichas') desenharCartas($('#d-fichas'), gm() ? [['Jogadores', fs.filter(f => f.dono), 'Mande o convite para os jogadores. Cada um que entrar aparece aqui com a ficha completa.'], ['NPCs', fs.filter(f => !f.dono), 'Use Criar NPC ou puxe alguém do bestiário.', barraDescarte(fs)]] : [['', fs, '']]);
   if (A.doca === 'besta') { const d = $('#d-besta'); if (!d.children.length) d.innerHTML = '<div></div><div class="besta-ficha"></div>'; html(d.children[0], P.besta(V, A, foto)); const f = V.fichas[A.bestaSel]; if (f?.besta) A.abertas.add(f.id); desenharCartas(d.children[1], [['', f?.besta ? [f] : [], '']]); }
   if (A.doca === 'cena') {
     const d = $('#d-cena'), o = V.objs.find(o => o.id === A.selO), a = !o && V.acervo.find(o => o.id === A.acSel), x = o || a; if (!d.children.length) d.innerHTML = '<div></div><div></div>';
@@ -152,19 +152,24 @@ function desenharDoca() {
     for (const x of $$('[data-nota]', l)) suave(x, V.notas.find(n => n.id === x.dataset.nota));
   }
 }
+function barraDescarte(fs) {
+  const n = fs.filter(f => !f.dono && R.estado(f)).length, v = mesa.descarte?.fichas;
+  return `${n > 1 ? `<button class="bt mini" data-do="descartarTodos">Descartar os ${n} derrotados</button>` : ''}${v ? `<button class="bt mini fantasma" data-do="voltarDescarte">Trazer de volta ${v.length > 1 ? `os ${v.length} descartados` : esc(v[0].nome)}</button>` : ''}`;
+}
 function desenharCartas(d, grupos) {
   const V = A.V, on = new Set(V.jogadores.filter(j => j.on).map(j => j.key));
   const ids = grupos.map(g => g[0] + g[1].map(f => f.id).join()).join('|');
   if (d._ids !== ids) {
     const vivos = new Map($$('.carta', d).map(e => [e.dataset.ficha, e])), dc = $('#doca'); d._ids = ids; const y = dc.scrollTop; d.textContent = '';
-    for (const [n, l, vazio] of grupos) { if (n) d.insertAdjacentHTML('beforeend', `<h2>${n}</h2>`); if (!l.length && vazio) d.insertAdjacentHTML('beforeend', `<p class="vazio">${vazio}</p>`); for (const f of l) { let e = vivos.get(f.id); if (!e) { e = document.createElement('article'); e.className = 'carta'; e.dataset.ficha = f.id; e.innerHTML = '<div class="capa"></div><div class="ens"></div><div class="corpo"></div>'; } d.append(e); } }
+    for (const [n, l, vazio] of grupos) { if (n) d.insertAdjacentHTML('beforeend', `<h2>${n}</h2><div class="fila extra"></div>`); if (!l.length && vazio) d.insertAdjacentHTML('beforeend', `<p class="vazio">${vazio}</p>`); for (const f of l) { let e = vivos.get(f.id); if (!e) { e = document.createElement('article'); e.className = 'carta'; e.dataset.ficha = f.id; e.innerHTML = '<div class="capa"></div><div class="ens"></div><div class="corpo"></div>'; } d.append(e); } }
     dc.scrollTop = y;
   }
+  const nomeados = grupos.filter(g => g[0]); $$('.extra', d).forEach((e, i) => { html(e, nomeados[i]?.[3] || ''); e.hidden = !nomeados[i]?.[3]; });
   const selF = V.tokens.find(t => t.id === A.sel)?.ficha;
   for (const e of $$('.carta', d)) {
     const f = V.fichas[e.dataset.ficha], ab = !gm() || A.abertas.has(f.id), aba = A.aba[f.id] || 'combate'; e.classList.toggle('aberta', ab); e.classList.toggle('sel', f.id === selF && gm());
-    const capa = e.children[0], u = f.img + (A.img.get(f.img) ? 1 : 0) + ab + f.nome[0];
-    if (capa._u !== u) { capa._u = u; capa.innerHTML = `<button class="retrato" data-do="trocarFoto" title="Trocar foto">${foto(f.img, f.nome)}</button><div class="quem-e"><input class="nome" data-p="nome" aria-label="Nome do personagem" value="${esc(f.nome)}"><div class="sub"></div></div>${gm() ? `<button class="bt mini abre" data-do="abrir" aria-expanded="${ab}">${ab ? 'Fechar' : 'Ver ficha'}</button>` : ''}`; }
+    const fora = gm() && !f.dono && !f.besta && R.estado(f), capa = e.children[0], u = f.img + (A.img.get(f.img) ? 1 : 0) + ab + f.nome[0] + (fora ? 'x' : '');
+    if (capa._u !== u) { capa._u = u; capa.innerHTML = `<button class="retrato" data-do="trocarFoto" title="Trocar foto">${foto(f.img, f.nome)}</button><div class="quem-e"><input class="nome" data-p="nome" aria-label="Nome do personagem" value="${esc(f.nome)}"><div class="sub"></div></div>${fora ? '<button class="bt mini perigo" data-do="descartar">Descartar</button>' : ''}${gm() ? `<button class="bt mini abre" data-do="abrir" aria-expanded="${ab}">${ab ? 'Fechar' : 'Ver ficha'}</button>` : ''}`; }
     const j = f.dono && V.jogadores.find(j => j.key === f.dono);
     html(capa.querySelector('.sub'), `${gm() && f.dono ? `<i class="ponto ${on.has(f.dono) ? 'on' : ''}" title="${on.has(f.dono) ? 'Conectado' : 'Desconectado'}"></i>${esc(j?.nome)}, ` : ''}NC ${f.nc} ${esc(f.capanga ? 'Capanga' : f.chefe ? 'Chefe' : f.nivel)}${R.estado(f) ? ` <b class="est">${R.estado(f)}</b>` : ''}${gm() ? `<span class="hcs">CC ${R.hc(f, 'cc')} &nbsp;CD ${R.hc(f, 'cd')} &nbsp;ESQ ${R.hc(f, 'esq')} &nbsp;LM ${R.hc(f, 'lm')}</span>` : ''}`);
     html(e.children[1], energias(f));
@@ -290,7 +295,7 @@ function desenharAcoes() {
   const V = A.V, t = V.tokens.find(t => t.id === A.sel), meu = Object.values(V.fichas)[0], f = gm() ? V.fichas[t?.ficha] : meu;
   if (V.off || !f) return html($('#acoes'), gm() ? '<p class="dica">Toque em um token e escolha se ele vai atacar ou defender. Arraste o fundo para mover o mapa e use a roda para dar zoom.</p>' : '');
   html($('#acoes'), `<div class="ac-quem">${t && !gm() ? foto(t.img, t.nome) : foto(f.img, f.nome)}<b>${esc(t && !gm() ? t.nome : f.nome)}</b></div>${t ? `<div class="ac-duelo">${t.ficha ? '<button class="bt forte" data-do="dueloAtk">Atacar</button>' : ''}<button class="bt defende" data-do="dueloDef">Defender</button></div>` : ''}<div class="ac-atq">${R.ataquesDe(f).map(a => `<button class="bt" data-do="mirar" data-f="${f.id}" data-id="${a.id}">${esc(a.nome)}${a.cha ? ` <small>${a.cha} chakra</small>` : ''}${a.sta ? ` <small>${a.sta} stamina</small>` : ''}</button>`).join('') || '<span class="dica">Sem ataques na ficha.</span>'}</div>
-  ${gm() && t ? `<div class="ac-gm"><button class="bt mini" data-do="condicoes">Condições</button><button class="bt mini" data-do="tamanho" data-n="-1" aria-label="Diminuir token">Menor</button><button class="bt mini" data-do="tamanho" data-n="1" aria-label="Aumentar token">Maior</button><button class="bt mini" data-do="ocultar">${t.oculto ? 'Mostrar' : 'Ocultar'}</button>${f.dono ? '' : '<button class="bt mini" data-do="sortear">Sortear ficha</button>'}<button class="bt mini" data-do="tirarToken">Tirar do mapa</button></div>` : ''}`);
+  ${gm() && t ? `<div class="ac-gm"><button class="bt mini" data-do="condicoes">Condições</button><button class="bt mini" data-do="tamanho" data-n="-1" aria-label="Diminuir token">Menor</button><button class="bt mini" data-do="tamanho" data-n="1" aria-label="Aumentar token">Maior</button><button class="bt mini" data-do="ocultar">${t.oculto ? 'Mostrar' : 'Ocultar'}</button>${f.dono ? '' : '<button class="bt mini" data-do="sortear">Sortear ficha</button>'}<button class="bt mini" data-do="tirarToken">Tirar do mapa</button>${!f.dono && R.estado(f) ? `<button class="bt mini perigo" data-do="descartar" data-f="${f.id}">Descartar</button>` : ''}</div>` : ''}`);
 }
 function desenharDuelo() {
   const V = A.V, D = A.duelo, e = $('#duelo'), tk = i => V.tokens.find(t => t.id === i);
@@ -393,6 +398,8 @@ const FAZ = {
   trocarFoto: (b, f) => pedirArquivo('image/*', async a => { try { const i = await lerImagem(a, 384); enviar({ t: 'foto', ficha: f, data: i.data }); } catch { torrada('Não consegui abrir essa imagem.'); } }),
   descansar: (b, f) => enviar({ t: 'descansar', ficha: f }), porNoMapa: (b, f) => enviar({ t: 'porNoMapa', ficha: f }), duplicar: (b, f) => enviar({ t: 'duplicar', ficha: f }),
   novaSenha: (b, f) => enviar({ t: 'novaSenha', key: A.V.fichas[f].dono }),
+  descartar: (b, f) => { const id = f || b.dataset.f, n = A.V.fichas[id]?.nome; if (!n) return; enviar({ t: 'descartar', ficha: id }); torrada(`${n} foi descartado. Dá para trazer de volta na lista de NPCs.`); },
+  descartarTodos: () => enviar({ t: 'descartar' }), voltarDescarte: () => enviar({ t: 'voltarDescarte' }),
   apagarFicha: (b, f) => janela(A.V.fichas[f].dono ? 'Remover jogador?' : 'Excluir NPC?', `<p>A ficha de ${esc(A.V.fichas[f].nome)} será apagada da mesa. Não dá para desfazer.</p>`, b.textContent, () => enviar({ t: 'apagarFicha', ficha: f }), { perigo: 1 }),
   i: b => enviar({ t: b.dataset.t, volta: !!b.dataset.volta }), desfazer: b => enviar({ t: 'desfazer', id: b.dataset.id }), cancelar: b => enviar({ t: 'cancelar', id: b.dataset.id }),
   focar: b => { const t = A.V.tokens.find(t => t.id === b.dataset.id), c = A.V.cena, q = quadro.getBoundingClientRect(), v = A.vista; if (!t) return; A.sel = t.id; if (gm()) { A.abertas.add(t.ficha); A.rolarPara = t.ficha; } v.x = q.width / 2 - (c.ox + (t.x + t.tam / 2) * c.cel) * v.z; v.y = q.height / 2 - (c.oy + (t.y + t.tam / 2) * c.cel) * v.z; aplicar(); desenhar(); },

@@ -251,6 +251,19 @@ const ACOES = {
     delete m.S.fichas[f.id]; m.S.tokens = m.S.tokens.filter(t => t.ficha !== f.id); m.limparIni(); m.S.pend = m.S.pend.filter(p => p.ficha !== f.id && !p.alvos.some(x => x.ficha === f.id)); m.soltarImg(f.img);
     if (f.dono) { delete m.S.jogadores[f.dono]; m.ev.expulsar?.(f.dono); }
   })],
+  /** Joga fora NPCs derrotados. Nunca mexe em jogador nem no bestiário. Só o último descarte pode voltar. */
+  descartar: [1, (m, q, a) => {
+    const l = Object.values(m.S.fichas).filter(f => !f.dono && !f.besta && R.estado(f) && (!a.ficha || f.id === a.ficha)); if (!l.length) return false;
+    const ids = new Set(l.map(f => f.id)), tokens = m.S.tokens.filter(t => ids.has(t.ficha)), tk = new Set(tokens.map(t => t.id)), img = {};
+    for (const i of l.flatMap(f => [f.img, ...f.itens.map(x => x.img)])) if (i && m.img[i]) img[i] = m.img[i];
+    m.descarte = { fichas: l, tokens, img, ini: m.S.ini.ordem.filter(o => tk.has(o.token)) };
+    for (const i of ids) delete m.S.fichas[i]; m.S.tokens = m.S.tokens.filter(t => !tk.has(t.id)); m.limparIni(); m.S.pend = m.S.pend.filter(p => !ids.has(p.ficha) && !p.alvos.some(x => ids.has(x.ficha))); for (const i in img) m.soltarImg(i);
+  }],
+  voltarDescarte: [1, m => {
+    const d = m.descarte; if (!d) return false; m.descarte = null; Object.assign(m.img, d.img); for (const f of d.fichas) m.S.fichas[f.id] = f;
+    m.S.tokens.push(...d.tokens.filter(t => m.S.cenas.some(c => c.id === t.cena))); const n = m.S.ini, vez = n.ordem[n.vez];
+    if (n.ativa) { n.ordem.push(...d.ini.filter(o => m.S.tokens.some(t => t.id === o.token))); n.ordem.sort((x, y) => y.valor - x.valor); n.vez = Math.max(0, n.ordem.indexOf(vez)); }
+  }],
   // ---------- névoa ----------
   fog: [1, (m, q, a) => {
     const c = m.cena; if (a.op === 'on') { if (a.v && !c.fog) c.fog = novaFog(c); else if (c.fog) c.fog.on = !!a.v; return; }

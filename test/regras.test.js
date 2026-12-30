@@ -121,3 +121,13 @@ test('ajuda: tudo do índice tem página dentro do livro e abre um tema', () => 
   for (const k of ['atr.for', 'hcBase.cc', 'per.arte.pts', 'soc.car', 'soc.blefar', 'en.vit.at', 'ryos', 'cond.caido', 'nc', 'max.sta']) assert.ok(tema(temaDoCampo(k, R.normalizar({}))), k);
   const f = R.normalizar({ atr: { des: 3 } }); assert.deepEqual(conferir('Destreza 3', f).falta, []); assert.deepEqual(conferir('Força ou Destreza 10', f).falta, ['Força ou Destreza 10']); assert.equal(buscar('sharingan')[0].t.includes('Sharingan'), true);
 });
+test('descartar: só NPC derrotado da mesa sai, bestiário e jogador ficam, e dá para voltar', () => {
+  const m = new Mesa(novoEstado('ABCDEF', 'M'), {}, { mudou() {}, fx() {}, aviso() {}, move() {} }), G = { mestre: true };
+  m.entrar('j_ana', 'Ana', 'a'.repeat(64)); const ana = Object.values(m.S.fichas)[0];
+  m.acao(G, { t: 'npc', nc: 4, estilo: 'taijutsu', papel: 'comum', nome: 'Lobo', besta: 'geral' }); const b = Object.values(m.S.fichas).find(f => f.besta); b.img = 'foto1'; m.img.foto1 = 'x';
+  m.acao(G, { t: 'puxar', ficha: b.id, qtd: 3 }); const cs = Object.values(m.S.fichas).filter(f => !f.dono && !f.besta); assert.equal(cs.length, 3);
+  for (const f of [ana, b, cs[0], cs[1]]) f.en.vit.at = -5; const tk = m.S.tokens.length;
+  m.acao({ key: 'j_ana' }, { t: 'descartar' }); m.acao(G, { t: 'descartar', ficha: cs[2].id }); m.acao(G, { t: 'descartar', ficha: b.id }); assert.equal(m.S.tokens.length, tk);
+  m.acao(G, { t: 'descartar' }); assert.deepEqual(Object.keys(m.S.fichas).sort(), [ana.id, b.id, cs[2].id].sort()); assert.equal(m.S.tokens.length, tk - 2); assert.equal(m.img.foto1, 'x');
+  m.acao(G, { t: 'voltarDescarte' }); assert.equal(Object.keys(m.S.fichas).length, 5); assert.equal(m.S.tokens.length, tk);
+});
