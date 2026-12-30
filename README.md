@@ -24,3 +24,7 @@ Na entrada, em "Sou jogador", o botão "Criar minha ficha antes de entrar" abre 
 ## Livros e licença
 
 Os PDFs em `livros/` e os textos de `js/indice.js` vêm dos livros de Naruto: Shinobi no Sho 4.1b, de Diego "Fesant" Silva, Ricardo "The Newbie" Oliveira e colaboradores (créditos completos dentro de cada PDF), sob a licença [Creative Commons BY-NC-SA 2.5 BR](https://creativecommons.org/licenses/by-nc-sa/2.5/br/). O uso aqui é sem fins comerciais. Os PDFs só foram reorganizados para abrir mais rápido, sem mudar o conteúdo; `js/indice.js` traz trechos encurtados e segue a mesma licença. Projeto de fã, sem ligação com os donos de Naruto.
+
+## Imagens no tabuleiro
+
+PNG e WebP mantêm o fundo transparente. GIF, WebP animado e APNG entram inteiros, com movimento: até 9 MB para o mestre e 2,2 MB para jogadores. Clique em um prop, item ou token para ver as alças. Nos cantos muda o tamanho, nos lados estica e na bolinha gira. Shift estica pelo canto ou gira de 15 em 15 graus.

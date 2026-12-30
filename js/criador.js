@@ -60,7 +60,7 @@ export function novoRascunho() {
 }
 export function lerRascunho() {
   const d = local.ler('rascunho'); if (!d?.ficha) return null;
-  const o = x => x && typeof x === 'object' ? x : {}; return { ...novoRascunho(), ...d, ficha: Object.assign(R.normalizar(d.ficha), { nome: String(d.ficha.nome ?? '').slice(0, 80) }), ef: o(d.ef), usada: o(d.usada), img: /^data:image\/(png|jpeg|webp);base64,/.test(d.img) ? d.img : '' };
+  const o = x => x && typeof x === 'object' ? x : {}; return { ...novoRascunho(), ...d, ficha: Object.assign(R.normalizar(d.ficha), { nome: String(d.ficha.nome ?? '').slice(0, 80) }), ef: o(d.ef), usada: o(d.usada), img: /^data:image\/(png|jpeg|webp|gif);base64,/.test(d.img) ? d.img : '' };
 }
 export const guardarRascunho = d => local.gravar('rascunho', d);
 /** Lista do que ainda precisa de atenção: [passo, texto, grave]. */
@@ -208,7 +208,7 @@ export function abrirCriador(el, aoSair) {
     if (i.dataset.crDet) { const a = f.aptidoes.find(x => x.id === i.dataset.crDet), b = semDetalhe(a.nome), v = i.value.replace(/[()]/g, '').trim(); a.nome = v ? `${b} (${v})` : b; mudou(); }
     if (i.type !== 'file' || !i.files[0]) return; const arq = i.files[0]; i.value = '';
     const erro = t => { const s = $('#cr-salvo'); s.textContent = t; s.className = 'sub no'; };
-    if (i.id === 'cr-arq-foto') { try { D.img = (await lerImagem(arq, 512)).data; mudou(); } catch { erro('Não consegui abrir essa imagem. Tente um JPG ou PNG.'); } }
+    if (i.id === 'cr-arq-foto') { try { D.img = (await lerImagem(arq, 512, .84, 1.5e6)).data; mudou(); } catch (e) { erro(e?.amigo || 'Não consegui abrir essa imagem. Tente um JPG, PNG ou GIF.'); } }
     else try { const d = JSON.parse(await arq.text()); if (d.tipo !== 'mesa-shinobi-ficha' || !d.ficha) throw 0; const ant = local.ler('rascunho'); local.gravar('rascunho', { ...d, usada: {} }); const n = lerRascunho(); if (!n) { local.gravar('rascunho', ant); throw 0; } D = n; mudou(); desenhar(true); } catch { erro('Esse arquivo não é uma ficha feita aqui.'); }
   });
 }

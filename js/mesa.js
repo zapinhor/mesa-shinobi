@@ -3,7 +3,7 @@ import * as R from './regras.js';
 import { gerarNPC } from './npc.js';
 const { uid, rolar } = R;
 const IMG_OK = /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/;
-export const imagemValida = (s, max = 6e6) => typeof s === 'string' && s.length <= max && IMG_OK.test(s);
+export const imagemValida = (s, max = 12e6) => typeof s === 'string' && s.length <= max && IMG_OK.test(s);
 const lim = (n, a, b, d = a) => Number.isFinite(+n) ? Math.min(b, Math.max(a, +n)) : d;
 const T = (s, m = 300) => String(s ?? '').slice(0, m);
 
@@ -23,9 +23,11 @@ export function revelado(c, x, y, w = 1, h = 1) {
   for (let j = y0; j <= y1; j++) for (let i = x0; i <= x1; i++) if (f.d[j * f.n + i] === '1') return true;
   return false;
 }
+/** Aparência do token no mapa: giro, espelho e moldura. */
+const visual = t => ({ rot: lim(t?.rot, -360, 360, 0), fx: !!t?.fx, fy: !!t?.fy, livre: !!t?.livre });
 /** Prop ou item: tanto no acervo do mestre quanto colocado em uma cena. */
 const normObj = (o, noMapa) => {
-  const r = { id: ID(o?.id) ? o.id : uid(), tipo: o?.tipo === 'item' ? 'item' : 'prop', nome: T(o?.nome ?? 'Objeto', 80), icone: T(o?.icone, 8), img: ID(o?.img) ? o.img : '', w: lim(o?.w, .25, 40, 1), h: lim(o?.h, .25, 40, 1) };
+  const r = { id: ID(o?.id) ? o.id : uid(), tipo: o?.tipo === 'item' ? 'item' : 'prop', nome: T(o?.nome ?? 'Objeto', 80), icone: T(o?.icone, 8), img: ID(o?.img) ? o.img : '', w: lim(o?.w, .25, 60, 1), h: lim(o?.h, .25, 60, 1), fx: !!o?.fx, fy: !!o?.fy, estica: !!o?.estica };
   if (noMapa) Object.assign(r, { cena: T(o.cena, 40), x: lim(o.x, -50, 500, 0), y: lim(o.y, -50, 500, 0), rot: lim(o.rot, -360, 360, 0), oculto: !!o.oculto, preso: !!o.preso, trancado: !!o.trancado });
   if (r.tipo === 'item') { r.item = R.NOVO.itens({ ...(o.item || {}), equipado: false }); r.nome = r.item.nome; r.icone = r.item.icone; r.img = r.item.img; }
   return r;
@@ -39,7 +41,7 @@ export function lerArquivo(j) {
   s.cenas = e.cenas.map(normCena); if (!s.cenas.length) s.cenas = [novaCena()];
   s.cena = s.cenas.some(c => c.id === e.cena) ? e.cena : s.cenas[0].id;
   for (const f of Object.values(e.fichas || {})) { const n = R.normalizar(f); s.fichas[n.id] = n; }
-  s.tokens = (e.tokens || []).filter(t => s.fichas[t.ficha] && s.cenas.some(c => c.id === t.cena)).map(t => ({ id: T(t.id, 40), cena: t.cena, ficha: t.ficha, x: lim(t.x, -50, 500, 0), y: lim(t.y, -50, 500, 0), tam: lim(t.tam, 1, 8, 1), oculto: !!t.oculto }));
+  s.tokens = (e.tokens || []).filter(t => s.fichas[t.ficha] && s.cenas.some(c => c.id === t.cena)).map(t => ({ id: T(t.id, 40), cena: t.cena, ficha: t.ficha, x: lim(t.x, -50, 500, 0), y: lim(t.y, -50, 500, 0), tam: lim(t.tam, .5, 20, 1), oculto: !!t.oculto, ...visual(t) }));
   for (const [k, p] of Object.entries(e.jogadores || {})) if (Object.hasOwn(e.jogadores, k) && k !== '__proto__') s.jogadores[k] = { nome: T(p.nome, 40), hash: T(p.hash, 80), ficha: s.fichas[p.ficha] ? p.ficha : null };
   s.sets = (e.sets || []).slice(0, 100).filter(x => ID(x?.id)).map(x => ({ id: x.id, nome: T(x.nome, 60) }));
   s.objs = (e.objs || []).slice(0, 1000).map(o => normObj(o, true)).filter(o => s.cenas.some(c => c.id === o.cena));
@@ -71,8 +73,8 @@ export class Mesa {
     const antiga = S.fichas[p.ficha];
     if (!antiga || (editada && copia)) {
       const f = R.normalizar(copia || { nome: p.nome, nc: S.cfg.nc, nivel: R.nivelPorNC(S.cfg.nc), en: {} });
-      if (antiga) { f.id = antiga.id; f.notasMestre = antiga.notasMestre; f.img = (nova && this.guardarImg(copia.imgData, 1.5e6)) || antiga.img; this.sis(nova ? `${p.nome} trocou a ficha por outra que criou antes da mesa.` : `${p.nome} trouxe mudanças feitas na ficha enquanto a mesa estava fechada.`); }
-      else { f.id = uid(); f.notasMestre = ''; f.img = this.guardarImg(copia?.imgData, 1.5e6); if (!copia) f.ataques = [R.NOVO.ataques({ nome: 'Soco', hab: 'cc', base: 'for', dano: 0, letal: false, alcance: '1 m' }), R.NOVO.ataques({ nome: 'Shurikens (3)', hab: 'cd', base: 'des', dano: 1, alcance: '20 m' })]; }
+      if (antiga) { f.id = antiga.id; f.notasMestre = antiga.notasMestre; f.img = (nova && this.guardarImg(copia.imgData, 3e6)) || antiga.img; this.sis(nova ? `${p.nome} trocou a ficha por outra que criou antes da mesa.` : `${p.nome} trouxe mudanças feitas na ficha enquanto a mesa estava fechada.`); }
+      else { f.id = uid(); f.notasMestre = ''; f.img = this.guardarImg(copia?.imgData, 3e6); if (!copia) f.ataques = [R.NOVO.ataques({ nome: 'Soco', hab: 'cc', base: 'for', dano: 0, letal: false, alcance: '1 m' }), R.NOVO.ataques({ nome: 'Shurikens (3)', hab: 'cd', base: 'des', dano: 1, alcance: '20 m' })]; }
       f.tipo = 'pj'; f.dono = key; f.capanga = false; S.fichas[f.id] = f; p.ficha = f.id; if (antiga) this.soltarImg(antiga.img);
     }
     this.colocar(p.ficha); this.online.add(key); this.ev.mudou(); return null;
@@ -84,7 +86,7 @@ export class Mesa {
     if (x == null) { const npc = S.fichas[fid].tipo === 'npc'; const l = Math.max(1, Math.floor(c.h / c.cel)); let y0 = npc ? 1 : Math.max(0, l - 3); x = y = 0;
       busca: for (let j = 0; j < l; j++) for (let i = 0; i < cols; i++) { const xx = (i * 2 + 1) % cols, yy = (y0 + j * 2) % l; if (!ocup.has(`${xx},${yy}`)) { x = xx; y = yy; break busca; } } }
     if (S.fichas[fid].besta) return;
-    S.tokens.push({ id: uid(), cena: c.id, ficha: fid, x, y, tam: 1, oculto: false });
+    S.tokens.push({ id: uid(), cena: c.id, ficha: fid, x, y, tam: 1, oculto: false, ...visual() });
   }
 
   acao(q, a) {
@@ -157,7 +159,7 @@ export class Mesa {
     const tokens = S.tokens.filter(t => t.cena === S.cena && this.enxerga(q, t)).map(t => {
       const f = S.fichas[t.ficha], v = g || f.dono === q.key || f.tipo === 'pj' || S.cfg.numeros, en = {};
       for (const k in R.EN) { const m = R.maxEn(f, k), at = f.en[k].at; en[k] = v ? [at, m] : [Math.max(0, Math.ceil(at / Math.max(1, m) * 20) * 5), 100]; }
-      return { id: t.id, ficha: this.pode(q, f) ? f.id : '', x: t.x, y: t.y, tam: t.tam, oculto: t.oculto, nome: f.nome, img: f.img, tipo: f.tipo, capanga: f.capanga, chefe: f.chefe, en, num: v, cond: Object.keys(f.cond), sangra: f.sangra, est: R.estado(f) };
+      return { id: t.id, ficha: this.pode(q, f) ? f.id : '', x: t.x, y: t.y, tam: t.tam, oculto: t.oculto, ...visual(t), nome: f.nome, img: f.img, tipo: f.tipo, capanga: f.capanga, chefe: f.chefe, en, num: v, cond: Object.keys(f.cond), sangra: f.sangra, est: R.estado(f) };
     });
     const vis = new Set(tokens.map(t => t.id));
     const meus = x => g || S.fichas[x.ficha]?.dono === q.key;
@@ -175,7 +177,7 @@ export class Mesa {
 
 function editarObj(m, l, a, noMapa) {
   const o = l.find(x => x.id === a.id), p = T(a.p, 60), v = a.v; if (!o || !['string', 'number', 'boolean'].includes(typeof v) || ['id', 'tipo', 'cena', 'img', 'item.id', 'item.img'].includes(p)) return false;
-  if (!R.gravar(o, p, v)) return false; if (p === 'item.abs') o.item.absAt = Number(v) || 0;
+  Object.assign(o, normObj(o, noMapa)); if (!R.gravar(o, p, v)) return false; if (p === 'item.abs') o.item.absAt = Number(v) || 0;
   Object.assign(o, normObj(o, noMapa));
 }
 const editar = fn => (m, q, a) => { const f = m.S.fichas[a.ficha]; return m.pode(q, f) ? fn(m, f, a, q) : false; };
@@ -198,7 +200,7 @@ const ACOES = {
   descansar: [0, editar((m, f) => { // noite de sono: 10 + 2×Vigor e 5 + 2×Espírito (p. 259-260)
     m.mexerEnergia(f, 'vit', 10 + 2 * f.atr.vig); m.mexerEnergia(f, 'cha', 5 + 2 * f.atr.esp); m.mexerEnergia(f, 'sta', 9999); delete f.cond.fatigado; delete f.cond.exausto; m.sis(`${f.nome} dormiu uma noite completa.`, { sec: f.tipo === 'npc' });
   })],
-  foto: [0, editar((m, f, a, q) => { const i = m.guardarImg(a.data, q.mestre ? 6e6 : 1.5e6); if (!i) return m.ev.aviso(q, 'Não consegui usar essa imagem.'), false; const v = f.img; f.img = i; m.soltarImg(v); })],
+  foto: [0, editar((m, f, a, q) => { const i = m.guardarImg(a.data, q.mestre ? 12e6 : 3e6); if (!i) return m.ev.aviso(q, 'Não consegui usar essa imagem.'), false; const v = f.img; f.img = i; m.soltarImg(v); })],
   mover: [0, (m, q, a) => {
     const t = m.S.tokens.find(x => x.id === a.id); if (!t || !m.pode(q, m.S.fichas[t.ficha])) return false;
     t.x = lim(a.x, -20, 500, t.x); t.y = lim(a.y, -20, 500, t.y); m.ev.move(t, q); return a.fim ? undefined : false;
@@ -246,7 +248,7 @@ const ACOES = {
     for (let i = 0; i < n; i++) { const f = a.branco ? R.normalizar({ tipo: 'npc', nome: a.nome || 'Novo NPC', nc: a.nc, nivel: R.nivelPorNC(a.nc), perAtr: true }) : gerarNPC({ ...op, nome: a.nome ? n > 1 ? `${T(a.nome, 60)} ${i + 1}` : T(a.nome, 60) : a.papel === 'capanga' && n > 1 ? `Capanga ${i + 1}` : '' }); if (m.S.sets.some(s => s.id === a.besta) || a.besta === 'geral') f.besta = a.besta; m.S.fichas[f.id] = f; ult = f; if (a.mapa && !f.besta) { m.colocar(f.id); if (a.oculto) m.tokenDe(f.id).oculto = true; } }
     m.ev.criada?.(ult.id);
   }],
-  duplicar: [1, editar((m, f) => { const n = R.normalizar({ ...structuredClone(f), id: undefined, dono: null, tipo: 'npc', besta: '' }); n.nome = `${f.nome} (cópia)`; m.S.fichas[n.id] = n; const t = m.tokenDe(f.id); if (t) { m.colocar(n.id); m.tokenDe(n.id).tam = t.tam; m.tokenDe(n.id).oculto = t.oculto; } m.ev.criada?.(n.id); })],
+  duplicar: [1, editar((m, f) => { const n = R.normalizar({ ...structuredClone(f), id: undefined, dono: null, tipo: 'npc', besta: '' }); n.nome = `${f.nome} (cópia)`; m.S.fichas[n.id] = n; const t = m.tokenDe(f.id); if (t) { m.colocar(n.id); Object.assign(m.tokenDe(n.id), { tam: t.tam, ...visual(t) }); m.tokenDe(n.id).oculto = t.oculto; } m.ev.criada?.(n.id); })],
   apagarFicha: [1, editar((m, f) => {
     delete m.S.fichas[f.id]; m.S.tokens = m.S.tokens.filter(t => t.ficha !== f.id); m.limparIni(); m.S.pend = m.S.pend.filter(p => p.ficha !== f.id && !p.alvos.some(x => x.ficha === f.id)); m.soltarImg(f.img);
     if (f.dono) { delete m.S.jogadores[f.dono]; m.ev.expulsar?.(f.dono); }
@@ -290,12 +292,15 @@ const ACOES = {
     if (n.item) n.item.id = uid(); m.S.objs.push(n); m.ev.objeto?.(n.id);
   }],
   objMover: [1, (m, q, a) => { const o = m.S.objs.find(x => x.id === a.id); if (!o) return false; o.x = lim(a.x, -20, 500, o.x); o.y = lim(a.y, -20, 500, o.y); }],
+  objForma: [1, (m, q, a) => { const o = m.S.objs.find(x => x.id === a.id); if (!o) return false; for (const k of ['x', 'y', 'w', 'h', 'rot']) if (Number.isFinite(a[k])) o[k] = a[k]; if (a.estica) o.estica = true; Object.assign(o, normObj(o, true)); }],
+  objOrdem: [1, (m, q, a) => { const o = m.S.objs.find(x => x.id === a.id); if (!o) return false; const l = m.S.objs.filter(x => x !== o); m.S.objs = a.frente ? [...l, o] : [o, ...l]; }],
+  objDuplicar: [1, (m, q, a) => { const o = m.S.objs.find(x => x.id === a.id); if (!o || m.S.objs.length >= 1000) return false; const n = normObj({ ...structuredClone(o), id: undefined, x: o.x + .5, y: o.y + .5, preso: false }, true); if (n.item) n.item.id = uid(); m.S.objs.push(n); m.ev.objeto?.(n.id); }],
   objTirar: [1, (m, q, a) => { const o = m.S.objs.find(x => x.id === a.id); if (!o) return false; m.S.objs = m.S.objs.filter(x => x !== o); m.soltarImg(o.img); }],
   objGuardar: [1, (m, q, a) => { const o = m.S.objs.find(x => x.id === a.id); if (!o) return false; const n = normObj({ ...structuredClone(o), id: undefined }); m.S.acervo.push(n); m.ev.aviso(q, `${n.nome} foi para o acervo.`); }],
   fotoDe: [0, (m, q, a) => {
     let o; if (a.onde === 'item') { const f = m.S.fichas[a.ficha]; if (!m.pode(q, f)) return false; o = f.itens.find(i => i.id === a.id); } else if (q.mestre) o = (a.onde === 'obj' ? m.S.objs : m.S.acervo).find(x => x.id === a.id);
-    if (!o) return false; const i = m.guardarImg(a.data, q.mestre ? 6e6 : 1.5e6); if (!i) return m.ev.aviso(q, 'Não consegui usar essa imagem.'), false;
-    const v = o.img; o.img = i; if (o.item) o.item.img = i; if (o.tipo === 'prop' && a.prop > 0) o.h = Math.max(.25, Math.min(40, Math.round(o.w * a.prop * 4) / 4)); m.soltarImg(v);
+    if (!o) return false; const i = m.guardarImg(a.data, q.mestre ? 12e6 : 3e6); if (!i) return m.ev.aviso(q, 'Não consegui usar essa imagem.'), false;
+    const v = o.img; o.img = i; if (o.item) o.item.img = i; if (o.tipo === 'prop' && a.prop > 0) o.h = Math.max(.25, Math.min(60, Math.round(o.w * a.prop * 100) / 100)); m.soltarImg(v);
   }],
   pegar: [0, (m, q, a) => {
     const f = m.S.fichas[a.ficha], o = m.S.objs.find(x => x.id === a.id && x.cena === m.S.cena); if (!m.pode(q, f) || f.besta || !o?.item || !m.enxergaObj(q, o)) return false;
@@ -334,7 +339,7 @@ const ACOES = {
   notaTirar: [1, (m, q, a) => { m.S.notas = m.S.notas.filter(n => n.id !== a.id); }],
   novaSenha: [1, (m, q, a) => { const p = Object.hasOwn(m.S.jogadores, a.key) && m.S.jogadores[a.key]; if (!p) return false; p.hash = ''; m.ev.aviso(q, `${p.nome} pode entrar com uma senha nova.`); }],
   porNoMapa: [1, editar((m, f) => m.colocar(f.id))],
-  token: [1, (m, q, a) => { const t = m.S.tokens.find(x => x.id === a.id); if (!t) return false; if (a.tam) t.tam = lim(a.tam, 1, 8, 1); if (typeof a.oculto === 'boolean') t.oculto = a.oculto; }],
+  token: [1, (m, q, a) => { const t = m.S.tokens.find(x => x.id === a.id); if (!t) return false; if (a.tam) t.tam = lim(a.tam, .5, 20, 1); for (const k of ['fx', 'fy', 'livre']) if (typeof a[k] === 'boolean') t[k] = a[k]; if (Number.isFinite(a.rot)) t.rot = a.rot % 360; if (typeof a.oculto === 'boolean') t.oculto = a.oculto; }],
   tirarToken: [1, (m, q, a) => { m.S.tokens = m.S.tokens.filter(t => t.id !== a.id); m.limparIni(); }],
   cenaNova: [1, (m) => { const c = novaCena(`Cena ${m.S.cenas.length + 1}`); m.S.cenas.push(c); ACOES.cenaIr[1](m, null, { id: c.id }); }],
   cenaIr: [1, (m, q, a) => { if (!m.S.cenas.some(c => c.id === a.id)) return false; m.S.cena = a.id; m.S.ini = { ativa: false, ordem: [], vez: 0, rodada: 1 }; m.S.pend = []; for (const p of Object.values(m.S.jogadores)) if (p.ficha) m.colocar(p.ficha); }],

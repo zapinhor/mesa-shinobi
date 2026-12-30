@@ -22,7 +22,7 @@ const quadro = (o, url) => `<button class="figurinha obj" draggable="true" data-
 export function formObj(o, noMapa, url) {
   return `<div class="cx-obj" data-${noMapa ? 'obj' : 'acervo'}="${o.id}"><div class="obj-topo"><button class="retrato" data-do="fotoObj" title="Trocar imagem">${figura(o, url)}</button><div><b>${esc(o.nome)}</b><small>${noMapa ? 'No mapa agora' : 'No acervo'}</small></div><button class="bt mini" data-do="fecharObj">Fechar</button></div>
   ${o.item ? camposItem(o, 'item.') : `<div class="campos">${tx(o, 'nome', 'Nome', 'dois')}${tx(o, 'icone', 'Emoji', '', 'maxlength="8"')}</div>`}
-  <div class="campos medidas">${num(o, 'w', 'Largura', 'step="0.25" min="0.25"')}${num(o, 'h', 'Altura', 'step="0.25" min="0.25"')}${noMapa ? num(o, 'rot', 'Girar (graus)', 'step="15"') : ''}</div>
+  <div class="campos medidas">${num(o, 'w', 'Largura', 'step="any" min="0.25"')}${num(o, 'h', 'Altura', 'step="any" min="0.25"')}${noMapa ? num(o, 'rot', 'Girar (graus)', 'step="any"') : ''}</div><div class="cks">${ck(o, 'fx', 'Espelhado')}${ck(o, 'fy', 'De cabeça para baixo')}${ck(o, 'estica', 'Esticar a imagem')}</div>
   ${noMapa ? `<div class="cks">${o.item ? ck(o, 'trancado', 'Trancado') : ''}${ck(o, 'oculto', 'Oculto dos jogadores')}${ck(o, 'preso', 'Preso no lugar')}</div>` : ''}
   <div class="fila">${noMapa ? '<button class="bt mini" data-do="objGuardar">Salvar no acervo</button><button class="bt mini perigo" data-do="objTirar">Tirar do mapa</button>' : `<button class="bt mini forte" data-do="objPor">Pôr no mapa</button>${o.item ? '<button class="bt mini" data-do="objPor" data-trancado="1">Pôr trancado</button>' : ''}<button class="bt mini perigo" data-do="acTirar">Excluir</button>`}</div></div>`;
 }

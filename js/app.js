@@ -123,7 +123,14 @@ function enviar(a) {
 // ---------- desenho ----------
 let ped; function desenhar(so) { if (ped) return; ped = requestAnimationFrame(() => { ped = 0; if (!A.V || $('#mesa').hidden) return; desenharTopo(); desenharDoca(); desenharQuadro(); desenharObjs(); desenharNevoa(); desenharAcoes(); desenharDadoGM(); desenharDuelo(); desenharIni(); desenharLog(); desenharDefesa(); }); }
 const html = (el, h) => { if (el._h !== h) { el._h = h; el.innerHTML = h; return true; } return false; };
-const foto = (i, nome, cls = '') => { const u = i && A.img.get(i); return u ? `<img class="foto ${cls}" src="${u}" alt="" draggable="false">` : `<span class="foto letra ${cls}" aria-hidden="true">${esc((nome || '?').trim().slice(0, 1).toUpperCase())}</span>`; };
+// Imagem grande vira endereço blob: o navegador não relê megabytes a cada redesenho e o GIF não recomeça.
+const blobs = new Map(), ERRO_IMG = e => e?.amigo || 'Não consegui abrir essa imagem.';
+function verImg(i) {
+  const d = i && A.img.get(i); if (!d || d.length < 60000) return d || ''; const b = blobs.get(i); if (b?.d === d) return b.u; if (b) URL.revokeObjectURL(b.u);
+  const [, tipo, b64] = d.match(/^data:(image\/\w+);base64,([^]*)$/) || []; if (!tipo) return d; const s = atob(b64), a = new Uint8Array(s.length); for (let k = 0; k < s.length; k++) a[k] = s.charCodeAt(k);
+  const u = URL.createObjectURL(new Blob([a], { type: tipo })); blobs.set(i, { d, u }); return u;
+}
+const foto = (i, nome, cls = '') => { const u = verImg(i); return u ? `<img class="foto ${cls}" src="${u}" alt="" draggable="false">` : `<span class="foto letra ${cls}" aria-hidden="true">${esc((nome || '?').trim().slice(0, 1).toUpperCase())}</span>`; };
 
 function desenharTopo() {
   const V = A.V; if (!V) return; const est = { ok: ['ok', 'Ao vivo'], ligando: ['espera', 'Conectando'], religando: ['espera', 'Reconectando'], ocupado: ['ruim', 'Mesa aberta em outra aba ou aparelho'], fora: ['ruim', 'Mestre fora do ar'] }[A.rede] || ['espera', 'Conectando'];
@@ -137,7 +144,7 @@ function desenharDoca() {
   const V = A.V, abas = gm() ? { fichas: 'Fichas', besta: 'Bestiário', cena: 'Itens e props', notas: 'Notas', livro: 'Livro' } : { fichas: 'Ficha', notas: 'Notas', livro: 'Livro' }; if (!abas[A.doca]) A.doca = 'fichas';
   html($('#abas-doca'), Object.entries(abas).map(([k, n]) => `<button data-do="doca" data-aba="${k}" aria-pressed="${k === A.doca}">${n}</button>`).join('')); for (const k of ['fichas', 'besta', 'cena', 'notas', 'livro']) $('#d-' + k).hidden = k !== A.doca;
   if (A.doca === 'livro') { livro ||= painelAjuda($('#d-livro'), () => A.V?.fichas[A.temaF] || (gm() ? null : Object.values(A.V?.fichas || {})[0])); if (A.tema) { livro.mostrar(A.tema); A.tema = ''; } }
-  const url = i => A.img.get(i), fs = Object.values(V.fichas).filter(f => !f.besta);
+  const url = verImg, fs = Object.values(V.fichas).filter(f => !f.besta);
   if (A.doca === 'fichas') desenharCartas($('#d-fichas'), gm() ? [['Jogadores', fs.filter(f => f.dono), 'Mande o convite para os jogadores. Cada um que entrar aparece aqui com a ficha completa.'], ['NPCs', fs.filter(f => !f.dono), 'Use Criar NPC ou puxe alguém do bestiário.', barraDescarte(fs)]] : [['', fs, '']]);
   if (A.doca === 'besta') { const d = $('#d-besta'); if (!d.children.length) d.innerHTML = '<div></div><div class="besta-ficha"></div>'; html(d.children[0], P.besta(V, A, foto)); const f = V.fichas[A.bestaSel]; if (f?.besta) A.abertas.add(f.id); desenharCartas(d.children[1], [['', f?.besta ? [f] : [], '']]); }
   if (A.doca === 'cena') {
@@ -185,7 +192,7 @@ function suave(e, f) {
     let v = R.ler(f, p); if (/^en\.\w+\.max$/.test(p)) { const k = p.split('.')[1]; v = R.maxEn(f, k); i.disabled = f.en[k].auto; }
     if (i.type === 'checkbox') i.checked = !!v; else if (i.value !== String(v ?? '')) i.value = v ?? '';
   }
-  for (const i of $$('[data-ic]', e)) { const it = f.itens.find(x => x.id === i.dataset.ic); if (it) html(i, P.figura({ ...it, tipo: 'item' }, x => A.img.get(x))); }
+  for (const i of $$('[data-ic]', e)) { const it = f.itens.find(x => x.id === i.dataset.ic); if (it) html(i, P.figura({ ...it, tipo: 'item' }, verImg)); }
   for (const i of $$('[data-c]', e)) { const v = String(calc(f, i.dataset.c)); if (i.textContent !== v) i.textContent = v; }
   for (const i of $$('[data-t]', e)) { const v = R.ler(f, i.dataset.t); if (i.textContent !== v) i.textContent = v; }
 }
@@ -194,16 +201,16 @@ function suave(e, f) {
 const els = new Map();
 function desenharQuadro() {
   const V = A.V, c = V.cena, p = $('#palco'), m = $('#mapa'), g = $('#malha');
-  p.style.width = c.w + 'px'; p.style.height = c.h + 'px'; const u = c.img && A.img.get(c.img); m.hidden = !u; if (u && m._i !== c.img) { m._i = c.img; m.src = u; }
+  p.style.width = c.w + 'px'; p.style.height = c.h + 'px'; const u = c.img && verImg(c.img); m.hidden = !u; if (u && m._i !== c.img) { m._i = c.img; m.src = u; }
   g.style.cssText = `background-size:${c.cel}px ${c.cel}px;background-position:${c.ox}px ${c.oy}px;${c.grade ? '' : 'display:none'}`; p.classList.toggle('sem-mapa', !c.img);
   html($('#convite'), V.off ? '<p><b>A mesa está fechada.</b> Assim que o mestre abrir, você entra sozinho. Enquanto isso, pode editar a sua ficha: as mudanças vão junto.</p>' : ''); $('#convite').hidden = !V.off;
   const k = c.id + c.w + 'x' + c.h; if (A.cenaVista !== k) { A.cenaVista = k; enquadrar(); }
   const vivos = new Set(), vez = V.ini.daVez;
   for (const t of V.tokens) {
     vivos.add(t.id); let e = els.get(t.id); if (!e) { e = document.createElement('div'); e.dataset.token = t.id; els.set(t.id, e); $('#tokens').append(e); }
-    e.className = `token ${t.tipo}${t.capanga ? ' capanga' : ''}${t.chefe ? ' chefe' : ''}${t.oculto ? ' oculto' : ''}${t.id === A.sel ? ' sel' : ''}${t.id === vez ? ' vez' : ''}${t.est ? ' caiu' : ''}${A.mira?.alvos.has(t.id) || A.duelo.defs.includes(t.id) ? ' alvo' : ''}${A.duelo.atk === t.id ? ' atacante' : ''}${t.ficha ? ' meu' : ''}`;
+    e.className = `token ${t.tipo}${t.capanga ? ' capanga' : ''}${t.chefe ? ' chefe' : ''}${t.oculto ? ' oculto' : ''}${t.id === A.sel ? ' sel' : ''}${t.id === vez ? ' vez' : ''}${t.est ? ' caiu' : ''}${A.mira?.alvos.has(t.id) || A.duelo.defs.includes(t.id) ? ' alvo' : ''}${A.duelo.atk === t.id ? ' atacante' : ''}${t.ficha ? ' meu' : ''}${t.livre && t.img ? ' livre' : ''}`; for (const [k, v] of [['--rot', (t.rot || 0) + 'deg'], ['--fx', t.fx ? -1 : 1], ['--fy', t.fy ? -1 : 1]]) e.style.setProperty(k, v);
     e.tabIndex = 0; e.setAttribute('role', 'button'); e.setAttribute('aria-label', t.nome);
-    e.style.width = c.cel * t.tam + 'px'; e.style.fontSize = `max(${c.cel * .15}px, calc(10.5px / var(--z)))`; if (arr?.id !== t.id) por(e, t.x, t.y, c); e._xy = [t.x, t.y];
+    if (arr?.alca && arr.b.id === t.id) continue; e.style.width = c.cel * t.tam + 'px'; e.style.fontSize = `max(${c.cel * .15}px, calc(10.5px / var(--z)))`; if (arr?.id !== t.id) por(e, t.x, t.y, c); e._xy = [t.x, t.y];
     const tags = [...t.cond.map(x => R.COND[x]?.n), t.sangra ? `Sangrando ${t.sangra}` : ''].filter(Boolean);
     html(e, `${A.duelo.atk === t.id ? '<div class="papel a">Ataca</div>' : A.duelo.defs.includes(t.id) ? '<div class="papel d">Defende</div>' : ''}<div class="disco">${foto(t.img, t.nome)}${t.est ? `<em>${t.est}</em>` : ''}</div>${tags.length ? `<div class="tags">${esc(tags.slice(0, 2).join(', '))}${tags.length > 2 ? ` +${tags.length - 2}` : ''}</div>` : ''}<div class="placa"><span class="tn">${esc(t.nome)}</span>${(t.capanga ? ['vit'] : Object.keys(R.EN)).map(k => barra(k, ...t.en[k], t.num ? t.en[k].join('/') : t.en[k][0] + '%')).join('')}</div>`);
   }
@@ -212,7 +219,7 @@ function desenharQuadro() {
 }
 function por(e, x, y, c = A.V.cena) { e.style.transform = `translate(${c.ox + x * c.cel}px,${c.oy + y * c.cel}px)`; }
 function moverEl(id, x, y) { const e = els.get(id), t = A.V?.tokens.find(t => t.id === id); if (t) { t.x = x; t.y = y; } if (e && arr?.id !== id) por(e, x, y); }
-function aplicar() { const v = A.vista; $('#palco').style.transform = `translate(${v.x}px,${v.y}px) scale(${v.z})`; $('#palco').style.setProperty('--z', Math.max(.35, v.z)); }
+function aplicar() { const v = A.vista; $('#palco').style.transform = `translate(${v.x}px,${v.y}px) scale(${v.z})`; $('#palco').style.setProperty('--z', Math.max(.35, v.z)); $('#alcas').style.setProperty('--zr', v.z); }
 function enquadrar() { const q = $('#quadro').getBoundingClientRect(), c = A.V.cena, b = Math.max(62, $('#acoes').offsetHeight); if (!q.width) return; const z = Math.min(q.width / c.w, (q.height - b) / c.h) * .97; A.vista = { z, x: (q.width - c.w * z) / 2, y: (q.height - b - c.h * z) / 2 }; aplicar(); }
 function zoom(f, px, py) { const v = A.vista, q = $('#quadro').getBoundingClientRect(); px ??= q.width / 2; py ??= q.height / 2; const z = Math.min(4, Math.max(.12, v.z * f)); v.x = px - (px - v.x) * z / v.z; v.y = py - (py - v.y) * z / v.z; v.z = z; aplicar(); }
 
@@ -224,21 +231,23 @@ quadro.addEventListener('pointerdown', e => {
   dedos.set(e.pointerId, [e.clientX, e.clientY]); quadro.setPointerCapture(e.pointerId);
   if (dedos.size === 2) { if (arr?.t) por(els.get(arr.id), ...els.get(arr.id)._xy); arr = null; const [a, b] = [...dedos.values()]; pinca = Math.hypot(a[0] - b[0], a[1] - b[1]); return; }
   if (A.nv && A.V.cena.fog?.on && e.button === 0) { arr = { pinta: 1, ini: noMapa(e) }; return pintar(e); }
+  const al = e.button === 0 && e.target.closest('[data-alca]'); if (al) { const o = A.V.objs.find(o => o.id === A.selO), t = A.V.tokens.find(t => t.id === A.sel); arr = { alca: al.dataset.alca, b: caixa(o || t, !!o), p0: emQuadros(e) }; return; }
   const el = e.button === 0 && e.target.closest('.token'), oe = e.button === 0 && !el && !A.mira && e.target.closest('.objeto'), ob = oe && A.V.objs.find(o => o.id === oe.dataset.obj), t = el && A.V.tokens.find(t => t.id === el.dataset.token);
   arr = { sx: e.clientX, sy: e.clientY, vx: A.vista.x, vy: A.vista.y, id: t?.id, t: t && t.ficha && !A.mira ? t : null, tok: t, ob, o: null, mexeO: ob && gm() && !ob.preso, andou: false, x: t?.x, y: t?.y };
 });
 quadro.addEventListener('pointermove', e => {
   if (!dedos.has(e.pointerId)) return; dedos.set(e.pointerId, [e.clientX, e.clientY]);
   if (dedos.size === 2) { const [a, b] = [...dedos.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]), q = quadro.getBoundingClientRect(); if (pinca) zoom(d / pinca, (a[0] + b[0]) / 2 - q.left, (a[1] + b[1]) / 2 - q.top); pinca = d; return; }
-  if (!arr) return; if (arr.pinta) return pintar(e); const dx = e.clientX - arr.sx, dy = e.clientY - arr.sy; if (!arr.andou && Math.hypot(dx, dy) < 5) return; arr.andou = true;
-  if (arr.mexeO) { const c = A.V.cena, el = elsO.get(arr.ob.id); if (!el) { arr = null; return; } arr.o = arr.ob; arr.x = arr.ob.x + dx / A.vista.z / c.cel; arr.y = arr.ob.y + dy / A.vista.z / c.cel; el.style.transform = `translate(${c.ox + arr.x * c.cel}px,${c.oy + arr.y * c.cel}px)`; }
-  else if (arr.t) { const c = A.V.cena; arr.x = arr.t.x + dx / A.vista.z / c.cel; arr.y = arr.t.y + dy / A.vista.z / c.cel; if (!arr.o) { arr.o = [arr.t.x, arr.t.y]; arr.t = { ...arr.t }; } const el = els.get(arr.id); if (!el) { arr = null; return; } el.classList.add('indo'); por(el, arr.x, arr.y);
+  if (!arr) return; if (arr.pinta) return pintar(e); if (arr.alca) return puxarAlca(e); const dx = e.clientX - arr.sx, dy = e.clientY - arr.sy; if (!arr.andou && Math.hypot(dx, dy) < 5) return; arr.andou = true;
+  if (arr.mexeO) { const c = A.V.cena, el = elsO.get(arr.ob.id); if (!el) { arr = null; return; } arr.o = arr.ob; arr.x = arr.ob.x + dx / A.vista.z / c.cel; arr.y = arr.ob.y + dy / A.vista.z / c.cel; el.style.transform = `translate(${c.ox + arr.x * c.cel}px,${c.oy + arr.y * c.cel}px)`; if (arr.ob.id === A.selO) porAlcas({ ...caixa(arr.ob, true), x: arr.x, y: arr.y }); }
+  else if (arr.t) { const c = A.V.cena; arr.x = arr.t.x + dx / A.vista.z / c.cel; arr.y = arr.t.y + dy / A.vista.z / c.cel; if (!arr.o) { arr.o = [arr.t.x, arr.t.y]; arr.t = { ...arr.t }; } const el = els.get(arr.id); if (!el) { arr = null; return; } el.classList.add('indo'); por(el, arr.x, arr.y); if (arr.id === A.sel && gm()) porAlcas({ ...caixa(arr.t, false), x: arr.x, y: arr.y });
     el.dataset.dist = `${Math.round(Math.max(Math.abs(Math.round(arr.x) - arr.o[0]), Math.abs(Math.round(arr.y) - arr.o[1])) * c.metro * 10) / 10} m`;
     if (Date.now() - ultEnvio > 60) { ultEnvio = Date.now(); enviar({ t: 'mover', id: arr.id, x: +arr.x.toFixed(2), y: +arr.y.toFixed(2) }); } }
   else { A.vista.x = arr.vx + dx; A.vista.y = arr.vy + dy; aplicar(); }
 });
 const solta = e => {
   dedos.delete(e.pointerId); if (dedos.size < 2) pinca = 0; const a = arr; if (a?.pinta) { pintar(e, true); arr = null; return; } arr = null; if (!a) return;
+  if (a.alca) { const n = a.n; if (!n || e.type !== 'pointerup') return desenhar(); return enviar(n.obj ? { t: 'objForma', id: n.id, x: n.x, y: n.y, w: n.w, h: n.h, rot: n.rot, estica: n.estica } : { t: 'token', id: n.id, tam: n.w, rot: n.rot }); }
   if (a.mexeO && a.andou) { const g = e.altKey || a.ob.w % 1 || a.ob.h % 1 ? 4 : 2; return enviar({ t: 'objMover', id: a.ob.id, x: Math.round(a.x * g) / g, y: Math.round(a.y * g) / g }); }
   if (a.andou && a.t) { const el = els.get(a.id), c = A.V.cena, x = Math.max(0, Math.min(Math.ceil(c.w / c.cel) - 1, Math.round(a.x))), y = Math.max(0, Math.min(Math.ceil(c.h / c.cel) - 1, Math.round(a.y))); if (el) { el.classList.remove('indo'); delete el.dataset.dist; } moverEl(a.id, x, y); enviar({ t: 'mover', id: a.id, x, y, fim: 1 }); }
   else if (!a.andou && e.type === 'pointerup') a.ob && (gm() || a.ob.tipo === 'item') ? tocarObj(a.ob.id) : tocar(a.tok);
@@ -261,14 +270,37 @@ function disparar() { const m = A.mira; if (!m?.alvos.size) return; enviar({ t: 
 
 const elsO = new Map();
 function desenharObjs() {
-  const V = A.V, c = V.cena, vivos = new Set();
+  const V = A.V, c = V.cena, vivos = new Set(); let z = 0;
   for (const o of V.objs) {
     vivos.add(o.id); let e = elsO.get(o.id); if (!e) { e = document.createElement('div'); e.dataset.obj = o.id; elsO.set(o.id, e); $('#objetos').append(e); }
-    e.className = `objeto ${o.tipo}${o.oculto ? ' oculto' : ''}${o.trancado ? ' trancado' : ''}${o.id === A.selO ? ' sel' : ''}`; e.style.width = o.w * c.cel + 'px'; e.style.height = o.h * c.cel + 'px'; e.style.setProperty('--rot', o.rot + 'deg'); e.style.setProperty('--em', Math.min(o.w, o.h) * c.cel * .78 + 'px'); if (o.tipo === 'item') { e.tabIndex = 0; e.setAttribute('role', 'button'); e.setAttribute('aria-label', o.nome + (o.trancado ? ', trancado' : '')); }
+    e.className = `objeto ${o.tipo}${o.oculto ? ' oculto' : ''}${o.trancado ? ' trancado' : ''}${o.id === A.selO ? ' sel' : ''}${o.estica ? ' estica' : ''}`; e.style.zIndex = ++z; e.style.setProperty('--fx', o.fx ? -1 : 1); e.style.setProperty('--fy', o.fy ? -1 : 1); if (arr?.alca && arr.b.id === o.id) continue; e.style.width = o.w * c.cel + 'px'; e.style.height = o.h * c.cel + 'px'; e.style.setProperty('--rot', o.rot + 'deg'); e.style.setProperty('--em', Math.min(o.w, o.h) * c.cel * .78 + 'px'); if (o.tipo === 'item') { e.tabIndex = 0; e.setAttribute('role', 'button'); e.setAttribute('aria-label', o.nome + (o.trancado ? ', trancado' : '')); }
     if (arr?.o?.id !== o.id) e.style.transform = `translate(${c.ox + o.x * c.cel}px,${c.oy + o.y * c.cel}px)`;
-    html(e, `<div class="gira">${P.figura(o, i => A.img.get(i))}</div>${o.trancado ? '<span class="cadeado">🔒</span>' : ''}${o.tipo === 'item' ? `<span class="on">${esc(o.nome)}</span>` : ''}`);
+    html(e, `<div class="gira">${P.figura(o, verImg)}</div>${o.trancado ? '<span class="cadeado">🔒</span>' : ''}${o.tipo === 'item' ? `<span class="on">${esc(o.nome)}</span>` : ''}`);
   }
   for (const [i, e] of elsO) if (!vivos.has(i)) { e.remove(); elsO.delete(i); } if (A.selO && !vivos.has(A.selO)) A.selO = '';
+  desenharAlcas();
+}
+/** Alças de tamanho e giro em volta do que está selecionado. Só o mestre. */
+function desenharAlcas() {
+  const V = A.V, k = $('#alcas'), o = gm() && !A.nv && !A.mira && V.objs.find(o => o.id === A.selO && !o.preso), t = gm() && !A.nv && !A.mira && !o && V.tokens.find(t => t.id === A.sel); k.hidden = !o && !t; if (k.hidden || arr?.alca) return;
+  const b = caixa(o || t, !!o); html(k, (o ? ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] : ['se']).map(a => `<i data-alca="${a}"></i>`).join('') + '<i data-alca="r" title="Girar"></i>'); k.className = o ? '' : 'de-token'; porAlcas(b);
+}
+const caixa = (o, obj) => ({ id: o.id, obj, x: o.x, y: o.y, w: obj ? o.w : o.tam, h: obj ? o.h : o.tam, rot: o.rot || 0 });
+function porAlcas(b) { const c = A.V.cena, s = $('#alcas').style; s.width = b.w * c.cel + 'px'; s.height = b.h * c.cel + 'px'; s.transform = `translate(${c.ox + b.x * c.cel}px,${c.oy + b.y * c.cel}px) rotate(${b.obj ? b.rot : 0}deg)`; }
+/** Nova forma da caixa `b` quando a alça vai de `p0` até `p` (em quadrados). O lado oposto fica parado, mesmo girado. */
+export function moldar(b, alca, p0, p, { livre, fino } = {}) {
+  if (alca === 'r') { let g = Math.atan2(p[1] - b.y - b.h / 2, p[0] - b.x - b.w / 2) * 180 / Math.PI + 90; const q = Math.round(g / 45) * 45; g = livre ? Math.round(g / 15) * 15 : Math.abs(g - q) < 4 ? q : Math.round(g); return { ...b, rot: (g % 360 + 360) % 360 }; }
+  const r = b.obj ? b.rot * Math.PI / 180 : 0, dx = p[0] - p0[0], dy = p[1] - p0[1], lx = dx * Math.cos(r) + dy * Math.sin(r), ly = dy * Math.cos(r) - dx * Math.sin(r), n2 = v => Math.round(v * 100) / 100;
+  if (!b.obj) { let t = Math.max(.5, Math.min(20, b.w + Math.max(lx, ly))); t = fino ? n2(t) : Math.round(t * 4) / 4; return { ...b, w: t, h: t }; }
+  const sx = alca.includes('e') ? 1 : alca.includes('w') ? -1 : 0, sy = alca.includes('s') ? 1 : alca.includes('n') ? -1 : 0, L = v => Math.max(.25, Math.min(60, v)); let w = L(b.w + sx * lx), h = L(b.h + sy * ly);
+  if (sx && sy && !livre) { const k = Math.min(60 / b.w, 60 / b.h, Math.max(.25 / b.w, .25 / b.h, w / b.w, h / b.h)); w = b.w * k; h = b.h * k; }
+  w = n2(w); h = n2(h); const mx = sx * (w - b.w) / 2, my = sy * (h - b.h) / 2, cx = b.x + b.w / 2 + mx * Math.cos(r) - my * Math.sin(r), cy = b.y + b.h / 2 + mx * Math.sin(r) + my * Math.cos(r);
+  return { ...b, w, h, x: n2(cx - w / 2), y: n2(cy - h / 2), estica: !sx || !sy || !!livre };
+}
+const emQuadros = e => { const [x, y] = noMapa(e), c = A.V.cena; return [(x - c.ox) / c.cel, (y - c.oy) / c.cel]; };
+function puxarAlca(e) {
+  const c = A.V.cena, n = arr.n = moldar(arr.b, arr.alca, arr.p0, emQuadros(e), { livre: e.shiftKey, fino: e.altKey }), el = (n.obj ? elsO : els).get(n.id); if (!el) return;
+  arr.andou = true; el.style.width = n.w * c.cel + 'px'; if (n.obj) { el.style.height = n.h * c.cel + 'px'; el.style.setProperty('--em', Math.min(n.w, n.h) * c.cel * .78 + 'px'); el.classList.toggle('estica', !!(n.estica || el.classList.contains('estica'))); por(el, n.x, n.y); } el.style.setProperty('--rot', n.rot + 'deg'); porAlcas(n);
 }
 function desenharNevoa() {
   const c = A.V.cena, f = c.fog, k = $('#nevoa'); k.hidden = !f?.on;
@@ -290,12 +322,12 @@ function desenharDadoGM() {
 }
 function desenharAcoes() {
   const ob = A.V.objs.find(o => o.id === A.selO), eu = !gm() && Object.values(A.V.fichas)[0];
-  if (ob) return html($('#acoes'), `<div class="ac-quem ac-obj">${P.figura(ob, i => A.img.get(i))}<div><b>${esc(ob.nome)}</b><small>${ob.item ? esc([R.CATS[ob.item.cat], ob.item.qtd > 1 ? `${ob.item.qtd} unidades` : '', R.resumoItem(ob.item, eu || undefined)].filter(Boolean).join('. ')) : ob.trancado ? 'Trancado' : ''}</small>${ob.item?.desc ? `<p>${esc(ob.item.desc)}</p>` : ''}</div></div>
-    ${gm() ? `<div class="ac-gm">${ob.item ? `<button class="bt ${ob.trancado ? 'forte' : ''}" data-do="objVira" data-p="trancado">${ob.trancado ? 'Destrancar' : 'Trancar'}</button><button class="bt mini" data-do="entregar">Entregar a…</button>` : ''}<button class="bt mini" data-do="objVira" data-p="oculto">${ob.oculto ? 'Mostrar' : 'Ocultar'}</button><button class="bt mini" data-do="objVira" data-p="preso">${ob.preso ? 'Soltar' : 'Prender'}</button><button class="bt mini" data-do="objTam" data-n="0.8">Menor</button><button class="bt mini" data-do="objTam" data-n="1.25">Maior</button><button class="bt mini" data-do="objGira">Girar</button><button class="bt mini" data-do="objEditar">Editar</button><button class="bt mini" data-do="objTirar">Tirar</button></div>` : `<div class="ac-gm"><button class="bt forte" data-do="pegar" ${ob.trancado ? 'disabled' : ''}>${ob.trancado ? 'Trancado' : 'Pegar'}</button></div>`}`);
+  if (ob) return html($('#acoes'), `<div class="ac-quem ac-obj">${P.figura(ob, verImg)}<div><b>${esc(ob.nome)}</b><small>${ob.item ? esc([R.CATS[ob.item.cat], ob.item.qtd > 1 ? `${ob.item.qtd} unidades` : '', R.resumoItem(ob.item, eu || undefined)].filter(Boolean).join('. ')) : ob.trancado ? 'Trancado' : ''}</small>${ob.item?.desc ? `<p>${esc(ob.item.desc)}</p>` : ''}</div></div>
+    ${gm() ? `<div class="ac-gm">${ob.item ? `<button class="bt ${ob.trancado ? 'forte' : ''}" data-do="objVira" data-p="trancado">${ob.trancado ? 'Destrancar' : 'Trancar'}</button><button class="bt mini" data-do="entregar">Entregar a…</button>` : ''}<button class="bt mini" data-do="objVira" data-p="oculto">${ob.oculto ? 'Mostrar' : 'Ocultar'}</button><button class="bt mini" data-do="objVira" data-p="preso">${ob.preso ? 'Soltar' : 'Prender'}</button><button class="bt mini" data-do="objTam" data-n="0.8">Menor</button><button class="bt mini" data-do="objTam" data-n="1.25">Maior</button><button class="bt mini" data-do="objGira">Girar</button><button class="bt mini ${ob.fx ? 'ativo' : ''}" data-do="objVira" data-p="fx">Espelhar</button><button class="bt mini ${ob.fy ? 'ativo' : ''}" data-do="objVira" data-p="fy">Inverter</button><button class="bt mini" data-do="objOrdem" data-frente="1">Para a frente</button><button class="bt mini" data-do="objOrdem">Para trás</button><button class="bt mini" data-do="objDuplicar">Duplicar</button><button class="bt mini" data-do="objEditar">Editar</button><button class="bt mini" data-do="objTirar">Tirar</button></div>` : `<div class="ac-gm"><button class="bt forte" data-do="pegar" ${ob.trancado ? 'disabled' : ''}>${ob.trancado ? 'Trancado' : 'Pegar'}</button></div>`}`);
   const V = A.V, t = V.tokens.find(t => t.id === A.sel), meu = Object.values(V.fichas)[0], f = gm() ? V.fichas[t?.ficha] : meu;
   if (V.off || !f) return html($('#acoes'), gm() ? '<p class="dica">Toque em um token e escolha se ele vai atacar ou defender. Arraste o fundo para mover o mapa e use a roda para dar zoom.</p>' : '');
-  html($('#acoes'), `<div class="ac-quem">${t && !gm() ? foto(t.img, t.nome) : foto(f.img, f.nome)}<b>${esc(t && !gm() ? t.nome : f.nome)}</b></div>${t ? `<div class="ac-duelo">${t.ficha ? '<button class="bt forte" data-do="dueloAtk">Atacar</button>' : ''}<button class="bt defende" data-do="dueloDef">Defender</button></div>` : ''}<div class="ac-atq">${R.ataquesDe(f).map(a => `<button class="bt" data-do="mirar" data-f="${f.id}" data-id="${a.id}">${esc(a.nome)}${a.cha ? ` <small>${a.cha} chakra</small>` : ''}${a.sta ? ` <small>${a.sta} stamina</small>` : ''}</button>`).join('') || '<span class="dica">Sem ataques na ficha.</span>'}</div>
-  ${gm() && t ? `<div class="ac-gm"><button class="bt mini" data-do="condicoes">Condições</button><button class="bt mini" data-do="tamanho" data-n="-1" aria-label="Diminuir token">Menor</button><button class="bt mini" data-do="tamanho" data-n="1" aria-label="Aumentar token">Maior</button><button class="bt mini" data-do="ocultar">${t.oculto ? 'Mostrar' : 'Ocultar'}</button>${f.dono ? '' : '<button class="bt mini" data-do="sortear">Sortear ficha</button>'}<button class="bt mini" data-do="tirarToken">Tirar do mapa</button>${!f.dono && R.estado(f) ? `<button class="bt mini perigo" data-do="descartar" data-f="${f.id}">Descartar</button>` : ''}</div>` : ''}`);
+  html($('#acoes'), `<div class="ac-quem">${t && !gm() ? foto(t.img, t.nome) : foto(f.img, f.nome)}<b>${esc(t && !gm() ? t.nome : f.nome)}</b></div>${t ? `<div class="ac-duelo">${t.ficha ? A.duelo.atk === t.id ? '<button class="bt" data-do="dueloSai" data-q="atk">Cancelar ataque</button>' : '<button class="bt forte" data-do="dueloAtk">Atacar</button>' : ''}${A.duelo.defs.includes(t.id) ? '<button class="bt" data-do="dueloSai" data-q="def">Cancelar defesa</button>' : '<button class="bt defende" data-do="dueloDef">Defender</button>'}</div>` : ''}<div class="ac-atq">${R.ataquesDe(f).map(a => `<button class="bt" data-do="mirar" data-f="${f.id}" data-id="${a.id}">${esc(a.nome)}${a.cha ? ` <small>${a.cha} chakra</small>` : ''}${a.sta ? ` <small>${a.sta} stamina</small>` : ''}</button>`).join('') || '<span class="dica">Sem ataques na ficha.</span>'}</div>
+  ${gm() && t ? `<div class="ac-gm"><button class="bt mini" data-do="condicoes">Condições</button><button class="bt mini" data-do="tamanho" data-n="-1" aria-label="Diminuir token">Menor</button><button class="bt mini" data-do="tamanho" data-n="1" aria-label="Aumentar token">Maior</button><button class="bt mini" data-do="tkGira">Girar</button><button class="bt mini ${t.fx ? 'ativo' : ''}" data-do="tkVira" data-p="fx">Espelhar</button><button class="bt mini ${t.fy ? 'ativo' : ''}" data-do="tkVira" data-p="fy">Inverter</button>${t.img ? `<button class="bt mini ${t.livre ? 'ativo' : ''}" data-do="tkVira" data-p="livre" title="Tira o círculo e o fundo, para imagens transparentes">Sem moldura</button>` : ''}<button class="bt mini" data-do="ocultar">${t.oculto ? 'Mostrar' : 'Ocultar'}</button>${f.dono ? '' : '<button class="bt mini" data-do="sortear">Sortear ficha</button>'}<button class="bt mini" data-do="tirarToken">Tirar do mapa</button>${!f.dono && R.estado(f) ? `<button class="bt mini perigo" data-do="descartar" data-f="${f.id}">Descartar</button>` : ''}</div>` : ''}`);
 }
 function desenharDuelo() {
   const V = A.V, D = A.duelo, e = $('#duelo'), tk = i => V.tokens.find(t => t.id === i);
@@ -308,7 +340,7 @@ function desenharDuelo() {
   const lado = (t, rot) => t ? `<div class="lutador">${foto(t.img, t.nome)}<div><small>${rot}</small><b>${esc(t.nome)}</b></div></div>` : `<div class="lutador falta"><div><small>${rot}</small><b>Escolha no mapa</b></div></div>`;
   html(e, `<div class="lados"><div>${lado(ta, 'Ataca')}${f ? a ? `<label class="cp"><span>Com o quê</span><select id="du-atq">${fa.map(x => `<option value="${x.id}" ${x.id === a.id ? 'selected' : ''}>${esc(x.nome)}</option>`).join('')}</select></label>` : '<p class="nota">Adicione um ataque na ficha.</p>' : '<p class="nota">Toque em um token e em Atacar.</p>'}</div>
   <div>${alvos.length > 1 ? `<div class="lutador"><div><small>Defendem</small><b>${esc(alvos.map(t => t.nome).join(', '))}</b></div></div>` : lado(td, 'Defende')}${td ? fd && a ? `<label class="cp"><span>Como</span><select id="du-def"><option value="">${perg ? 'O jogador escolhe' : 'Melhor defesa'}</option>${perg ? `<option value="auto" ${D.def === 'auto' ? 'selected' : ''}>Melhor defesa</option>` : ''}${ops.map(d => `<option value="${d}" ${D.def === d ? 'selected' : ''}>${R.DEFESAS[d]} (${R.precDefesa(fd, d, a)})</option>`).join('')}</select></label>` : '' : '<p class="nota">Toque em outro token e em Defender.</p>'}</div></div>
-  <p id="du-conta"></p><div class="fila"><label class="cp n"><span>Modificador</span><input type="number" id="du-mod" value="${D.mod}"></label><button class="bt forte" data-do="dueloRolar" ${a && td ? '' : 'disabled'}>Rolar dados</button>${gm() && td && ta && alvos.length === 1 ? '<button class="bt" data-do="dueloTrocar">Inverter</button>' : ''}<button class="bt fantasma" data-do="dueloFim">Fechar</button></div>`);
+  <p id="du-conta"></p><div class="fila"><label class="cp n"><span>Modificador</span><input type="number" id="du-mod" value="${D.mod}"></label><button class="bt forte" data-do="dueloRolar" ${a && td ? '' : 'disabled'}>Rolar dados</button>${gm() && td && ta && alvos.length === 1 ? '<button class="bt" data-do="dueloTrocar">Inverter</button>' : ''}<button class="bt" data-do="dueloFim">Cancelar</button></div>`);
   contaDuelo();
 }
 function contaDuelo() {
@@ -367,7 +399,7 @@ function torrada(t) { const e = document.createElement('div'); e.textContent = t
 const J = $('#janela'); let aoOk = null;
 function janela(titulo, miolo, ok, fn, x = {}) { aoOk = fn; J.innerHTML = `<form method="dialog"><h2>${titulo}</h2>${miolo}<div class="fila fim"><button class="bt" value="nao" formnovalidate>${ok ? 'Cancelar' : 'Fechar'}</button>${ok ? `<button class="bt ${x.perigo ? 'perigo' : 'forte'}" value="sim">${ok}</button>` : ''}</div></form>`; J.returnValue = ''; J.showModal(); (J.querySelector('[autofocus]') || J.querySelector('button[value=sim]') || J.querySelector('button'))?.focus(); }
 J.addEventListener('close', () => { const f = aoOk; aoOk = null; if (J.returnValue === 'sim' && f) f(Object.fromEntries(new FormData(J.querySelector('form')))); });
-const pedirFoto = (lado, fn) => pedirArquivo('image/*', async a => { try { fn(await lerImagem(a, lado)); } catch { torrada('Não consegui abrir essa imagem.'); } });
+const pedirFoto = (lado, fn) => pedirArquivo('image/*', async a => { try { fn(await lerImagem(a, lado, .84, gm() ? 9e6 : 2.2e6)); } catch (e) { torrada(ERRO_IMG(e)); } });
 const qualObj = b => { const e = b.closest('[data-obj],[data-acervo]'); return e.dataset.obj ? { onde: 'obj', id: e.dataset.obj } : { onde: 'ac', id: e.dataset.acervo }; };
 function pedirArquivo(tipos, fn) { const i = $('#arquivo'); i.accept = tipos; i.value = ''; i.onchange = () => i.files[0] && fn(i.files[0]); i.click(); }
 async function carregarArquivo(file) {
@@ -390,12 +422,13 @@ const FAZ = {
   testar: (b, f) => { const { tipo, k } = b.dataset; janela(`Rolar ${b.textContent}`, `<div class="campos"><label class="cp"><span>Dificuldade (opcional)</span><input name="dif" type="number" min="1" autofocus></label><label class="cp"><span>Modificador</span><input name="mod" type="number" value="0"></label></div>${gm() ? '<label class="ck"><input type="checkbox" name="sec"><span>Rolar em segredo</span></label>' : ''}`, 'Rolar 2d8', d => enviar({ t: 'teste', ficha: f, tipo, k, dif: +d.dif || 0, mod: +d.mod || 0, sec: !!d.sec })); },
   mirar: (b, f) => mirar(b.dataset.f || f, b.dataset.id), disparar, largar: () => { A.mira = null; desenharMira(); desenhar(); },
   defender: b => { const e = $('#defesa'); enviar({ t: 'defender', id: e.dataset.id, token: e.dataset.token, def: b.dataset.def, mod: +$('#def-mod').value || 0, cha: +$('#def-cha').value || 0 }); $('#defesa').hidden = true; setTimeout(() => { defAtual = ''; desenhar(); }, 700); },
+  dueloSai: b => { const D = A.duelo; if (b.dataset.q === 'atk') { D.atk = D.ataque = ''; } else D.defs = D.defs.filter(i => i !== A.sel); D.def = ''; desenhar(); },
   dueloAtk: () => { const D = A.duelo; D.atk = A.sel; D.defs = D.defs.filter(i => i !== A.sel); D.ataque = ''; desenhar(); },
   dueloDef: () => { const D = A.duelo, V = A.V, i = A.sel; if (!i) return; if (D.atk === i) D.atk = ''; if (!gm() && !D.atk) D.atk = V.tokens.find(t => t.ficha && t.id !== i)?.id || ''; const f = V.fichas[V.tokens.find(t => t.id === D.atk)?.ficha], fa = f ? R.ataquesDe(f) : [], area = (fa.find(x => x.id === D.ataque) || fa[0])?.area; D.defs = D.defs.includes(i) ? area && D.defs.length > 1 ? D.defs.filter(x => x !== i) : D.defs : area ? [...D.defs, i] : [i]; D.def = ''; desenhar(); },
   dueloTrocar: () => { const D = A.duelo;[D.atk, D.defs] = [D.defs[0], [D.atk]]; D.ataque = D.def = ''; desenhar(); }, dueloFim: () => { A.duelo = { atk: '', defs: [], ataque: '', def: '', mod: 0 }; desenhar(); },
-  dueloRolar: b => { const D = A.duelo, f = A.V.tokens.find(t => t.id === D.atk)?.ficha; if (!f || !D.defs.length) return; b.disabled = true; setTimeout(() => { b.disabled = false; }, 900); enviar({ t: 'atacar', ficha: f, ataque: D.ataque, alvos: D.defs, mod: D.mod, def: D.def }); },
+  dueloRolar: b => { const D = A.duelo, f = A.V.tokens.find(t => t.id === D.atk)?.ficha; if (!f || !D.defs.length) return; b.disabled = true; setTimeout(() => { b.disabled = false; }, 900); const n = () => gm() ? mesa.S.log.at(-1)?.id + '|' + mesa.S.pend.length : '', antes = n(); enviar({ t: 'atacar', ficha: f, ataque: D.ataque, alvos: D.defs, mod: D.mod, def: D.def }); if (!gm() || n() !== antes) FAZ.dueloFim(); },
   forcar: b => { A.forcar = b.dataset.id; desenhar(); },
-  trocarFoto: (b, f) => pedirArquivo('image/*', async a => { try { const i = await lerImagem(a, 384); enviar({ t: 'foto', ficha: f, data: i.data }); } catch { torrada('Não consegui abrir essa imagem.'); } }),
+  trocarFoto: (b, f) => pedirArquivo('image/*', async a => { try { const i = await lerImagem(a, 384, .84, gm() ? 9e6 : 2.2e6); enviar({ t: 'foto', ficha: f, data: i.data }); } catch (e) { torrada(ERRO_IMG(e)); } }),
   descansar: (b, f) => enviar({ t: 'descansar', ficha: f }), porNoMapa: (b, f) => enviar({ t: 'porNoMapa', ficha: f }), duplicar: (b, f) => enviar({ t: 'duplicar', ficha: f }),
   novaSenha: (b, f) => enviar({ t: 'novaSenha', key: A.V.fichas[f].dono }),
   descartar: (b, f) => { const id = f || b.dataset.f, n = A.V.fichas[id]?.nome; if (!n) return; enviar({ t: 'descartar', ficha: id }); torrada(`${n} foi descartado. Dá para trazer de volta na lista de NPCs.`); },
@@ -403,11 +436,14 @@ const FAZ = {
   apagarFicha: (b, f) => janela(A.V.fichas[f].dono ? 'Remover jogador?' : 'Excluir NPC?', `<p>A ficha de ${esc(A.V.fichas[f].nome)} será apagada da mesa. Não dá para desfazer.</p>`, b.textContent, () => enviar({ t: 'apagarFicha', ficha: f }), { perigo: 1 }),
   i: b => enviar({ t: b.dataset.t, volta: !!b.dataset.volta }), desfazer: b => enviar({ t: 'desfazer', id: b.dataset.id }), cancelar: b => enviar({ t: 'cancelar', id: b.dataset.id }),
   focar: b => { const t = A.V.tokens.find(t => t.id === b.dataset.id), c = A.V.cena, q = quadro.getBoundingClientRect(), v = A.vista; if (!t) return; A.sel = t.id; if (gm()) { A.abertas.add(t.ficha); A.rolarPara = t.ficha; } v.x = q.width / 2 - (c.ox + (t.x + t.tam / 2) * c.cel) * v.z; v.y = q.height / 2 - (c.oy + (t.y + t.tam / 2) * c.cel) * v.z; aplicar(); desenhar(); },
-  tamanho: b => { const t = A.V.tokens.find(t => t.id === A.sel); if (t) enviar({ t: 'token', id: t.id, tam: Math.max(1, Math.min(8, t.tam + +b.dataset.n)) }); }, ocultar: () => { const t = A.V.tokens.find(t => t.id === A.sel); if (t) enviar({ t: 'token', id: t.id, oculto: !t.oculto }); },
+  tamanho: b => { const t = A.V.tokens.find(t => t.id === A.sel); if (t) enviar({ t: 'token', id: t.id, tam: Math.max(.5, Math.min(20, t.tam + +b.dataset.n * (t.tam < 1 || t.tam === 1 && +b.dataset.n < 0 ? .25 : 1))) }); },
+  tkVira: b => { const t = A.V.tokens.find(t => t.id === A.sel); if (t) enviar({ t: 'token', id: t.id, [b.dataset.p]: !t[b.dataset.p] }); }, tkGira: () => { const t = A.V.tokens.find(t => t.id === A.sel); if (t) enviar({ t: 'token', id: t.id, rot: ((t.rot || 0) + 45) % 360 }); },
+  objOrdem: b => enviar({ t: 'objOrdem', id: A.selO, frente: !!b.dataset.frente }), objDuplicar: () => enviar({ t: 'objDuplicar', id: A.selO }),
+  ocultar: () => { const t = A.V.tokens.find(t => t.id === A.sel); if (t) enviar({ t: 'token', id: t.id, oculto: !t.oculto }); },
   tirarToken: () => enviar({ t: 'tirarToken', id: A.sel }),
   condicoes: () => { const t = A.V.tokens.find(t => t.id === A.sel), f = A.V.fichas[t?.ficha]; if (f) janela(`Condições de ${esc(f.nome)}`, `<div class="conds">${Object.entries(R.COND).map(([k, c]) => `<label class="cond"><input type="checkbox" name="${k}" ${f.cond[k] ? 'checked' : ''}><span>${c.n}</span></label>`).join('')}</div>`, 'Aplicar', d => { for (const k in R.COND) if (!!d[k] !== !!f.cond[k]) enviar({ t: 'set', ficha: f.id, p: 'cond.' + k, v: !!d[k] }); }); },
   convidar: async () => { const u = `${location.origin}${location.pathname}#${A.cod}`; try { await navigator.clipboard.writeText(u); torrada('Convite copiado. Cole no grupo da mesa.'); } catch { janela('Convite', `<p>Mande este endereço para os jogadores:</p><input readonly value="${esc(u)}" onfocus="this.select()">`); } },
-  escolherMapa: () => pedirArquivo('image/*', async a => { try { const i = await lerImagem(a, 2600), e = Math.min(1, 2600 / Math.max(i.w, i.h)), k = Math.max(1, 1400 / Math.max(i.w, i.h)); enviar({ t: 'mapa', data: i.data, w: Math.round(i.w * e * k), h: Math.round(i.h * e * k) }); } catch { torrada('Não consegui abrir essa imagem.'); } }),
+  escolherMapa: () => pedirArquivo('image/*', async a => { try { const i = await lerImagem(a, 2600, .84, gm() ? 9e6 : 2.2e6), e = Math.min(1, 2600 / Math.max(i.w, i.h)), k = Math.max(1, 1400 / Math.max(i.w, i.h)); enviar({ t: 'mapa', data: i.data, w: Math.round(i.w * e * k), h: Math.round(i.h * e * k) }); } catch (e) { torrada(ERRO_IMG(e)); } }),
   ajustarMapa: () => { const c = A.V.cena; janela('Ajustar grade', `<div class="campos"><label class="cp larga"><span>Nome da cena</span><input name="nome" value="${esc(c.nome)}"></label><label class="cp"><span>Tamanho do quadrado (px)</span><input name="cel" type="number" min="16" max="400" value="${c.cel}"></label><label class="cp"><span>Metros por quadrado</span><input name="metro" type="number" min="0.5" step="0.5" value="${c.metro}"></label><label class="cp"><span>Deslocar para o lado</span><input name="ox" type="number" value="${c.ox}"></label><label class="cp"><span>Deslocar para baixo</span><input name="oy" type="number" value="${c.oy}"></label></div><label class="ck"><input type="checkbox" name="grade" ${c.grade ? 'checked' : ''}><span>Mostrar grade</span></label>${A.V.cenas.length > 1 ? '<button class="bt mini perigo" type="button" data-do="cenaApagar">Excluir esta cena</button>' : ''}`, 'Salvar grade', d => enviar({ t: 'cenaSet', nome: d.nome, cel: +d.cel, metro: +d.metro, ox: +d.ox, oy: +d.oy, grade: !!d.grade })); },
   cenaApagar: () => { J.close('nao'); const c = A.V.cena; janela('Excluir cena?', `<p>${esc(c.nome)} e os tokens dela saem do mapa. As fichas continuam na mesa.</p>`, 'Excluir cena', () => enviar({ t: 'cenaApagar', id: c.id }), { perigo: 1 }); },
   doca: b => { A.doca = b.dataset.aba; $('#doca').scrollTop = 0; desenhar(); }, dadoGM: b => enviar({ t: 'falar', txt: b.dataset.d, sec: true }),
@@ -460,7 +496,7 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('change', e => { const i = e.target; if (i.id === 'du-atq') { A.duelo.ataque = i.value; A.duelo.def = ''; return desenhar(); } if (i.id === 'du-def') { A.duelo.def = i.value; return desenhar(); } if (i.id === 'cena-sel') { const v = i.value; $('#topo')._h = ''; return enviar(v === '+' ? { t: 'cenaNova' } : { t: 'cenaIr', id: v }); } if (i.id === 'nv-on') return enviar({ t: 'fog', op: 'on', v: i.checked }); const al = alvoDe(i); if (al) { descarregar((al.ficha || al.id) + i.dataset.p); setTimeout(() => desenhar(), 950); } });
 document.addEventListener('submit', e => { if (e.target.id === 'login') entrar(e); if (e.target.id === 'fala') { e.preventDefault(); const t = $('#fala-txt'); if (t.value.trim()) { enviar({ t: 'falar', txt: t.value, sec: $('#secreto').checked }); t.value = ''; $('#log').scrollTop = 1e9; } } });
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && A.mira) FAZ.largar(); });
+document.addEventListener('keydown', e => { if (e.key !== 'Escape' || $('#janela').open) return; if (A.mira) FAZ.largar(); else if (A.duelo.atk || A.duelo.defs.length) FAZ.dueloFim(); else if (A.V && (A.selO || A.sel) && !e.target.matches('input,textarea,select')) { A.selO = A.sel = ''; desenhar(); } });
 { const m = matchMedia('(max-width:820px)'), f = () => m.matches ? $('#quadro').append($('#duelo')) : $('#lado').prepend($('#duelo')); m.addEventListener('change', f); f(); new ResizeObserver(() => $('#duelo').style.bottom = $('#acoes').offsetHeight + 'px').observe($('#acoes')); }
 { const p = $('#puxador'); const por = w => { w = Math.max(300, Math.min(innerWidth * .6, w)); $('#mesa').style.setProperty('--doca', w + 'px'); local.gravar('doca', Math.round(w)); }; p.addEventListener('pointerdown', e => { p.setPointerCapture(e.pointerId); p.onpointermove = m => por(m.clientX); }); p.addEventListener('pointerup', () => p.onpointermove = null); p.addEventListener('keydown', e => { const d = { ArrowLeft: -24, ArrowRight: 24 }[e.key]; if (d) por($('#doca').offsetWidth + d); }); }
 // o último campo tocado na ficha é o que a aba Livro explica

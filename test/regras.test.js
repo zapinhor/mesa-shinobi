@@ -131,3 +131,10 @@ test('descartar: só NPC derrotado da mesa sai, bestiário e jogador ficam, e d�
   m.acao(G, { t: 'descartar' }); assert.deepEqual(Object.keys(m.S.fichas).sort(), [ana.id, b.id, cs[2].id].sort()); assert.equal(m.S.tokens.length, tk - 2); assert.equal(m.img.foto1, 'x');
   m.acao(G, { t: 'voltarDescarte' }); assert.equal(Object.keys(m.S.fichas).length, 5); assert.equal(m.S.tokens.length, tk);
 });
+test('tabuleiro: forma, ordem e espelho de objeto e token, só para o mestre', () => {
+  const m = mesa(); m.acao(G, { t: 'acNovo', tipo: 'prop', nome: 'Portal' }); m.acao(G, { t: 'objPor', id: m.S.acervo[0].id }); const o = m.S.objs[0], t = m.S.tokens[0];
+  delete o.fx; m.acao(G, { t: 'objSet', id: o.id, p: 'fx', v: true }); assert.equal(m.S.objs[0].fx, true); m.acao({ key: 'ana' }, { t: 'objForma', id: o.id, w: 9 }); assert.equal(m.S.objs[0].w, 1);
+  m.acao(G, { t: 'objForma', id: o.id, x: 2.5, y: 1, w: 9, h: 1e9, rot: 30, estica: true }); assert.deepEqual([o.x, o.w, o.h, o.rot, o.estica], [2.5, 9, 60, 30, true]);
+  m.acao(G, { t: 'objDuplicar', id: o.id }); m.acao(G, { t: 'objOrdem', id: o.id, frente: true }); assert.equal(m.S.objs.length, 2); assert.equal(m.S.objs[1].id, o.id);
+  m.acao(G, { t: 'token', id: t.id, tam: 2.25, rot: 405, fx: true, livre: true }); assert.deepEqual([t.tam, t.rot, t.fx, t.livre], [2.25, 45, true, true]); assert.deepEqual(lerArquivo(JSON.parse(JSON.stringify(m.exportar()))).estado, { ...m.S, pend: [] });
+});

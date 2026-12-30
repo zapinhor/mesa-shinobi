@@ -38,7 +38,7 @@ export class Convidado {
     const conectar = () => {
       const c = this.conn = this.peer.connect(PREFIXO + this.codigo, { reliable: true });
       this.limite = setTimeout(() => { if (!c.open) { c.close(); falhou('tempo'); } }, 15000);
-      c.on('open', () => { clearTimeout(this.limite); this.visto = Date.now(); this.ev.aberto(); });
+      c.on('open', () => { clearTimeout(this.limite); this.visto = Date.now(); c.dataChannel?.addEventListener('message', () => { this.visto = Date.now(); }); this.ev.aberto(); }); // pedaço de imagem grande também conta como sinal de vida
       c.on('data', d => { this.visto = Date.now(); if (d?.t === 'p') this.mandar({ t: 'p' }); else this.ev.dado(d); });
       c.on('close', () => { if (this.conn === c) falhou('caiu'); }); c.on('error', () => { if (this.conn === c) falhou('caiu'); });
     };
@@ -48,7 +48,7 @@ export class Convidado {
     p.on('error', e => { if (p !== this.peer) return; if (e.type === 'peer-unavailable') falhou('ausente'); else if (!this.conn?.open) { p.destroy(); falhou('rede'); } });
     this.limite = setTimeout(() => { if (!p.open) { p.destroy(); falhou('rede'); } }, 15000);
   }
-  pulso() { if (this.conn?.open && Date.now() - this.visto > 20000) { const c = this.conn; this.conn = null; c.close(); this.ev.estado('fora', 'caiu'); this.ligar(); } }
+  pulso() { if (this.conn?.open && Date.now() - this.visto > 20000) { const c = this.conn; this.conn = null; c.close(); this.ev.estado('fora', 'caiu'); this.ligar(); } else this.mandar({ t: 'p' }); }
   mandar(d) { if (!this.conn?.open) return false; try { this.conn.send(d); return true; } catch { return false; } }
   fechar() { this.fim = true; clearInterval(this.t); clearTimeout(this.r); clearTimeout(this.limite); this.peer?.destroy(); }
 }
