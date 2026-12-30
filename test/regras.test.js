@@ -55,3 +55,11 @@ test('arquivo json: ida e volta completa, lixo recusado', () => {
   const r = lerArquivo(JSON.parse(JSON.stringify(m.exportar()))); assert.deepEqual(r.estado, { ...m.S, pend: [] }); assert.deepEqual(r.imagens, m.img); assert.throws(() => lerArquivo({ a: 1 })); assert.equal(m.guardarImg('data:image/svg+xml;base64,AAAA'), ''); });
 test('ficha editada com a mesa fechada volta para o mestre', () => {
   const m = mesa(), id = m.S.jogadores.ana.ficha; m.S.fichas[id].notasMestre = 'segredo'; m.entrar('ana', 'Ana', 'hash-ana', { ...m.S.fichas[id], nome: 'Ana Nova', dono: 'bia', notasMestre: '' }, true); const f = m.S.fichas[id]; assert.equal(f.nome, 'Ana Nova'); assert.equal(f.dono, 'ana'); assert.equal(f.notasMestre, 'segredo'); });
+
+test('mostra quanto precisava e aceita defesa escolhida pelo mestre', () => {
+  let r = R.resolver({ f: sasuke(), a: at(), alvo: R.normalizar({ atr: { agi: 4 } }), def: 'esq', d: [1, 1] }); assert.equal(r.precisa, 16); assert.equal(r.nosDados, '8 ou mais nos dados');
+  assert.equal(R.precisaDados(40, 2, 15, true), '15 ou mais nos dados'); assert.equal(R.precisaDados(40, 2, 15, false), 'impossível nos dados'); assert.equal(R.precisaDados(9, 9, 15, true), 'qualquer soma acima de 3');
+  for (let i = 0; i < 300; i++) { const d = [R.rolar(8), R.rolar(8)]; r = R.resolver({ f: sasuke(), a: at(), alvo: R.normalizar({ atr: { per: 5 } }), def: 'lm', d }); if (r.precisa != null && !r.motivo) assert.equal(r.acerto, r.total >= r.precisa); }
+  const m = mesa(), a = m.S.jogadores.ana.ficha, b = m.S.jogadores.bia.ficha, q = m.S.fichas[a].ataques[1].id, al = [m.tokenDe(b).id];
+  m.acao({ key: 'ana' }, { t: 'atacar', ficha: a, ataque: q, alvos: al, def: 'esq' }); assert.equal(m.S.pend.length, 1); m.S.pend = [];
+  m.acao(G, { t: 'atacar', ficha: a, ataque: q, alvos: al, def: 'esq' }); assert.equal(m.S.pend.length, 0); const e = m.S.log.at(-1).res[0]; assert.equal(e.precisa, 12); assert.equal(e.vida[0] - e.vida[1], e.acerto ? e.dano : 0); });

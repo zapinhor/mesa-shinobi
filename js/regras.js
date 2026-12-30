@@ -124,6 +124,11 @@ export function escolherDefesa(f, a) {
 export const penTeste = f => Math.max(-3, somaCond(f, ['teste']).pen);
 export const grau = s => s <= 8 ? 1 : s <= 11 ? 2 : s <= 14 ? 3 : 4;
 
+/** Quanto os 2d8 precisam somar, já contando que 2-3 sempre falha e crítico sempre acerta. */
+export function precisaDados(alvo, prec, crit, podeCrit) {
+  const n = Math.max(4, Math.min(alvo - prec, podeCrit ? crit : 99));
+  return n > 16 ? 'impossível nos dados' : n === 4 ? 'qualquer soma acima de 3' : `${n} ou mais nos dados`;
+}
 /** Resolve um ataque contra um alvo. `d` são os 2d8 do ataque; devolve o que aconteceu, sem alterar fichas. */
 export function resolver({ f, a, alvo, def, d, mod = 0, modDef = 0, simular = false, colado = 0, dado = () => rolar(8) }) {
   const prec = precAtaque(f, a, colado) + mod;
@@ -133,13 +138,14 @@ export function resolver({ f, a, alvo, def, d, mod = 0, modDef = 0, simular = fa
   const livre = aberto(alvo);
   let acerto;
   total = (simular ? 8 : soma) + prec;
+  if (!livre && def === 'esq') { r.precDef = precDefesa(alvo, def, a) + modDef; r.dif = 9 + r.precDef; }
   if (livre) { acerto = true; r.motivo = 'alvo indefeso'; }
   else if (!simular && soma <= 3) { acerto = false; r.motivo = 'falha crítica'; }
   else if (!simular && ehCrit(soma)) { acerto = true; r.motivo = 'acerto crítico'; }
   else {
     const pd = precDefesa(alvo, def, a) + modDef;
     r.precDef = pd;
-    if (def === 'esq') { r.dif = 9 + pd; acerto = total >= r.dif; }
+    if (def === 'esq') acerto = total >= r.dif;
     else for (let i = 0; i < 30; i++) {
       const e = [dado(), dado()], s = e[0] + e[1]; r.dDef = e; r.totalDef = s + pd;
       if (s >= 15) { acerto = false; r.motivo = 'defesa crítica'; break; }
@@ -152,6 +158,8 @@ export function resolver({ f, a, alvo, def, d, mod = 0, modDef = 0, simular = fa
     }
   }
   r.total = total; r.acerto = !!acerto;
+  r.precisa = r.dif ?? (r.totalDef != null ? r.totalDef + (prec > r.precDef ? 0 : 1) : null);
+  if (r.precisa != null && !simular) r.nosDados = precisaDados(r.precisa, prec, a.crit, podeCrit);
   if (acerto) {
     r.crit = ehCrit(soma);
     r.grau = r.crit ? 4 : Math.min(grau(soma), podeCrit ? 4 : 3);

@@ -52,3 +52,15 @@ dialog{background:var(--indigo);color:var(--luz);border:1px solid var(--linha);b
 @media(prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition:none!important}.flutua{animation-duration:1.5s!important}}
 
 #dados.ok p:first-child,#dados.no p:first-child,#dados strong{color:var(--luz)}
+
+#duelo{padding:.7rem .6rem;border-bottom:1px solid var(--linha);flex:none;cursor:default}#quadro #duelo{position:absolute;left:0;right:0;background:var(--indigo);border-top:1px solid var(--linha);z-index:25}
+.lados{display:grid;grid-template-columns:1fr 1fr;gap:.9rem}.lados>div+div{border-left:1px solid var(--linha);padding-left:.9rem}.lutador{display:flex;align-items:center;gap:.5rem;min-height:46px;margin-bottom:.35rem}.lutador>div{min-width:0}.lutador b{display:block;font:800 1.05rem/1.2 var(--tit);overflow-wrap:anywhere}.lutador small{color:var(--nevoa)}.falta b{color:var(--nevoa);font:500 .95rem inherit}
+#du-conta{min-height:1.4em;font-weight:700;margin:.6rem 0 0}#duelo .fila{align-items:end}#duelo .cp.n{width:92px}
+.bt.defende{border-color:#6fb2ff;color:#a9d2ff}.ac-duelo{display:flex;gap:.35rem}
+.papel{position:absolute;top:-1.5em;left:50%;transform:translateX(-50%);border-radius:.3em;padding:0 .5em;font-weight:700;z-index:3}.papel.a{background:var(--lua);color:#1a1503}.papel.d{background:#6fb2ff;color:#06182e}.token.atacante .disco{box-shadow:0 0 0 .35em var(--lua)}.token.alvo .papel.d~.disco{box-shadow:0 0 0 .35em #6fb2ff}.papel~.tags{bottom:auto;top:35%}
+.placar{display:grid;gap:.5rem;max-height:44vh;overflow:hidden}.placar h3{margin:0;font:800 1.2rem var(--tit)}.placar dl{display:flex;justify-content:center;gap:1.5rem;margin:.3rem 0;color:var(--luz)}.placar dt{font-size:.84rem;color:var(--nevoa)}.placar dd{margin:0;font:800 1.45rem var(--tit);font-variant-numeric:tabular-nums;white-space:nowrap}#dados .placar p{font-weight:500;color:var(--nevoa)!important;font-size:.92rem}
+#quadro:has(.placar) #dados,#dados:has(.placar){min-width:min(380px,92%)}
+#lado .lados{gap:.6rem}#lado .lados>div+div{padding-left:.6rem}#lado .lutador .foto{width:36px;height:36px;font-size:1rem}#duelo .fila .bt{padding:.4rem .6rem}
+
+.disco{height:0;padding-bottom:calc(92% - .56em);box-sizing:content-box;aspect-ratio:auto}.disco .foto{position:absolute;inset:0;width:100%;height:100%}.disco .letra{line-height:1}.placa{top:100%}
+#dados:has(.placar){pointer-events:auto;cursor:pointer}

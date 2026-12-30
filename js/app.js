@@ -6,7 +6,7 @@ import { esc, corpo, energias, barra, calc, estrutura } from './ficha.js';
 import { ESTILOS, PAPEIS } from './npc.js';
 
 const $ = s => document.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
-const A = { papel: '', key: '', cod: '', V: null, img: new Map(), sel: '', abertas: new Set(), aba: {}, mira: null, rede: '', filtro: '', vista: { x: 0, y: 0, z: 1 }, cenaVista: '' };
+const A = { papel: '', key: '', cod: '', V: null, img: new Map(), sel: '', abertas: new Set(), aba: {}, mira: null, rede: '', duelo: { atk: '', defs: [], ataque: '', def: '', mod: 0 }, vista: { x: 0, y: 0, z: 1 }, cenaVista: '' };
 const gm = () => A.papel === 'mestre';
 let mesa, host, guest;
 
@@ -34,7 +34,7 @@ async function entrar(e) {
   } else abrirJogador(d.cod.toUpperCase(), nome, h, true);
 }
 function sessao(s) { local.gravar('sessao', s); }
-function mostrarMesa() { $('#entrada').hidden = true; $('#mesa').hidden = false; $('#mesa').className = gm() ? 'gm' : 'pj'; $('#mesa').dataset.painel = 'quadro'; const w = local.ler('doca'); if (w) $('#mesa').style.setProperty('--doca', w + 'px'); $('#fala-sec').hidden = !gm(); }
+function mostrarMesa() { $('#entrada').hidden = true; $('#entrada').textContent = ''; $('#mesa').hidden = false; $('#mesa').className = gm() ? 'gm' : 'pj'; $('#mesa').dataset.painel = 'quadro'; const w = local.ler('doca'); if (w) $('#mesa').style.setProperty('--doca', w + 'px'); $('#fala-sec').hidden = !gm(); }
 
 // ---------- mestre ----------
 async function abrirMestre(k) {
@@ -115,7 +115,7 @@ function enviar(a) {
 }
 
 // ---------- desenho ----------
-let ped; function desenhar(so) { if (ped) return; ped = requestAnimationFrame(() => { ped = 0; if (!A.V || $('#mesa').hidden) return; desenharTopo(); desenharDoca(); desenharQuadro(); desenharAcoes(); desenharIni(); desenharLog(); desenharDefesa(); }); }
+let ped; function desenhar(so) { if (ped) return; ped = requestAnimationFrame(() => { ped = 0; if (!A.V || $('#mesa').hidden) return; desenharTopo(); desenharDoca(); desenharQuadro(); desenharAcoes(); desenharDuelo(); desenharIni(); desenharLog(); desenharDefesa(); }); }
 const html = (el, h) => { if (el._h !== h) { el._h = h; el.innerHTML = h; return true; } return false; };
 const foto = (i, nome, cls = '') => { const u = i && A.img.get(i); return u ? `<img class="foto ${cls}" src="${u}" alt="" draggable="false">` : `<span class="foto letra ${cls}" aria-hidden="true">${esc((nome || '?').trim().slice(0, 1).toUpperCase())}</span>`; };
 
@@ -171,11 +171,11 @@ function desenharQuadro() {
   const vivos = new Set(), vez = V.ini.daVez;
   for (const t of V.tokens) {
     vivos.add(t.id); let e = els.get(t.id); if (!e) { e = document.createElement('div'); e.dataset.token = t.id; els.set(t.id, e); $('#tokens').append(e); }
-    e.className = `token ${t.tipo}${t.capanga ? ' capanga' : ''}${t.chefe ? ' chefe' : ''}${t.oculto ? ' oculto' : ''}${t.id === A.sel ? ' sel' : ''}${t.id === vez ? ' vez' : ''}${t.est ? ' caiu' : ''}${A.mira?.alvos.has(t.id) ? ' alvo' : ''}${t.ficha ? ' meu' : ''}`;
+    e.className = `token ${t.tipo}${t.capanga ? ' capanga' : ''}${t.chefe ? ' chefe' : ''}${t.oculto ? ' oculto' : ''}${t.id === A.sel ? ' sel' : ''}${t.id === vez ? ' vez' : ''}${t.est ? ' caiu' : ''}${A.mira?.alvos.has(t.id) || A.duelo.defs.includes(t.id) ? ' alvo' : ''}${A.duelo.atk === t.id ? ' atacante' : ''}${t.ficha ? ' meu' : ''}`;
     e.tabIndex = 0; e.setAttribute('role', 'button'); e.setAttribute('aria-label', t.nome);
     e.style.width = c.cel * t.tam + 'px'; e.style.fontSize = `max(${c.cel * .15}px, calc(10.5px / var(--z)))`; if (arr?.id !== t.id) por(e, t.x, t.y, c); e._xy = [t.x, t.y];
     const tags = [...t.cond.map(x => R.COND[x]?.n), t.sangra ? `Sangrando ${t.sangra}` : ''].filter(Boolean);
-    html(e, `<div class="disco">${foto(t.img, t.nome)}${t.est ? `<em>${t.est}</em>` : ''}</div>${tags.length ? `<div class="tags">${esc(tags.slice(0, 2).join(', '))}${tags.length > 2 ? ` +${tags.length - 2}` : ''}</div>` : ''}<div class="placa"><span class="tn">${esc(t.nome)}</span>${(t.capanga ? ['vit'] : Object.keys(R.EN)).map(k => barra(k, ...t.en[k], t.num ? t.en[k].join('/') : t.en[k][0] + '%')).join('')}</div>`);
+    html(e, `${A.duelo.atk === t.id ? '<div class="papel a">Ataca</div>' : A.duelo.defs.includes(t.id) ? '<div class="papel d">Defende</div>' : ''}<div class="disco">${foto(t.img, t.nome)}${t.est ? `<em>${t.est}</em>` : ''}</div>${tags.length ? `<div class="tags">${esc(tags.slice(0, 2).join(', '))}${tags.length > 2 ? ` +${tags.length - 2}` : ''}</div>` : ''}<div class="placa"><span class="tn">${esc(t.nome)}</span>${(t.capanga ? ['vit'] : Object.keys(R.EN)).map(k => barra(k, ...t.en[k], t.num ? t.en[k].join('/') : t.en[k][0] + '%')).join('')}</div>`);
   }
   for (const [i, e] of els) if (!vivos.has(i)) { e.remove(); els.delete(i); }
   if (A.sel && !vivos.has(A.sel)) A.sel = '';
@@ -188,9 +188,9 @@ function zoom(f, px, py) { const v = A.vista, q = $('#quadro').getBoundingClient
 
 let arr = null; const dedos = new Map(); let pinca = 0, ultEnvio = 0;
 const quadro = $('#quadro');
-quadro.addEventListener('wheel', e => { if (e.target.closest('#acoes')) return; e.preventDefault(); const q = quadro.getBoundingClientRect(); zoom(Math.exp(-Math.max(-100, Math.min(100, e.deltaY)) * .0022), e.clientX - q.left, e.clientY - q.top); }, { passive: false });
+quadro.addEventListener('wheel', e => { if (e.target.closest('#acoes,#duelo')) return; e.preventDefault(); const q = quadro.getBoundingClientRect(); zoom(Math.exp(-Math.max(-100, Math.min(100, e.deltaY)) * .0022), e.clientX - q.left, e.clientY - q.top); }, { passive: false });
 quadro.addEventListener('pointerdown', e => {
-  if (e.target.closest('#acoes,#zoom,#aviso-mira,#dados,#convite') || e.button > 1 || !A.V) return;
+  if (e.target.closest('#acoes,#zoom,#aviso-mira,#duelo,#dados,#convite') || e.button > 1 || !A.V) return;
   dedos.set(e.pointerId, [e.clientX, e.clientY]); quadro.setPointerCapture(e.pointerId);
   if (dedos.size === 2) { if (arr?.t) por(els.get(arr.id), ...els.get(arr.id)._xy); arr = null; const [a, b] = [...dedos.values()]; pinca = Math.hypot(a[0] - b[0], a[1] - b[1]); return; }
   const el = e.button === 0 && e.target.closest('.token'), t = el && A.V.tokens.find(t => t.id === el.dataset.token);
@@ -222,9 +222,30 @@ function disparar() { const m = A.mira; if (!m?.alvos.size) return; enviar({ t: 
 
 function desenharAcoes() {
   const V = A.V, t = V.tokens.find(t => t.id === A.sel), meu = Object.values(V.fichas)[0], f = gm() ? V.fichas[t?.ficha] : meu;
-  if (V.off || !f) return html($('#acoes'), gm() ? '<p class="dica">Toque em um token para ver os ataques dele. Arraste o fundo para mover o mapa e use a roda para dar zoom.</p>' : '');
-  html($('#acoes'), `<div class="ac-quem">${foto(f.img, f.nome)}<b>${esc(f.nome)}</b></div><div class="ac-atq">${f.ataques.map(a => `<button class="bt" data-do="mirar" data-f="${f.id}" data-id="${a.id}">${esc(a.nome)}${a.cha ? ` <small>${a.cha} chakra</small>` : ''}${a.sta ? ` <small>${a.sta} stamina</small>` : ''}</button>`).join('') || '<span class="dica">Sem ataques na ficha.</span>'}</div>
+  if (V.off || !f) return html($('#acoes'), gm() ? '<p class="dica">Toque em um token e escolha se ele vai atacar ou defender. Arraste o fundo para mover o mapa e use a roda para dar zoom.</p>' : '');
+  html($('#acoes'), `<div class="ac-quem">${t && !gm() ? foto(t.img, t.nome) : foto(f.img, f.nome)}<b>${esc(t && !gm() ? t.nome : f.nome)}</b></div>${t ? `<div class="ac-duelo">${t.ficha ? '<button class="bt forte" data-do="dueloAtk">Atacar</button>' : ''}<button class="bt defende" data-do="dueloDef">Defender</button></div>` : ''}<div class="ac-atq">${f.ataques.map(a => `<button class="bt" data-do="mirar" data-f="${f.id}" data-id="${a.id}">${esc(a.nome)}${a.cha ? ` <small>${a.cha} chakra</small>` : ''}${a.sta ? ` <small>${a.sta} stamina</small>` : ''}</button>`).join('') || '<span class="dica">Sem ataques na ficha.</span>'}</div>
   ${gm() && t ? `<div class="ac-gm"><button class="bt mini" data-do="condicoes">Condições</button><button class="bt mini" data-do="tamanho" data-n="-1" aria-label="Diminuir token">Menor</button><button class="bt mini" data-do="tamanho" data-n="1" aria-label="Aumentar token">Maior</button><button class="bt mini" data-do="ocultar">${t.oculto ? 'Mostrar' : 'Ocultar'}</button><button class="bt mini" data-do="tirarToken">Tirar do mapa</button></div>` : ''}`);
+}
+function desenharDuelo() {
+  const V = A.V, D = A.duelo, e = $('#duelo'), tk = i => V.tokens.find(t => t.id === i);
+  if (D.atk && !tk(D.atk)?.ficha) D.atk = ''; D.defs = D.defs.filter(tk);
+  if (V.off || A.mira || !D.atk && !D.defs.length) { e.hidden = true; e._h = ''; return; } e.hidden = false;
+  const ta = tk(D.atk), f = ta && V.fichas[ta.ficha]; let a = f && (f.ataques.find(x => x.id === D.ataque) || f.ataques[0]); D.ataque = a?.id || '';
+  if (a && !a.area && D.defs.length > 1) { D.defs = D.defs.slice(-1); return desenhar(); }
+  const alvos = D.defs.map(tk), td = alvos[0], fd = gm() && alvos.length === 1 ? V.fichas[td.ficha] : null, ops = a && fd ? R.defesasValidas(fd, a) : [], perg = fd?.defesa === 'perguntar';
+  if (D.def && D.def !== 'auto' && !ops.includes(D.def)) D.def = '';
+  const lado = (t, rot) => t ? `<div class="lutador">${foto(t.img, t.nome)}<div><small>${rot}</small><b>${esc(t.nome)}</b></div></div>` : `<div class="lutador falta"><div><small>${rot}</small><b>Escolha no mapa</b></div></div>`;
+  html(e, `<div class="lados"><div>${lado(ta, 'Ataca')}${f ? a ? `<label class="cp"><span>Com o quê</span><select id="du-atq">${f.ataques.map(x => `<option value="${x.id}" ${x.id === a.id ? 'selected' : ''}>${esc(x.nome)}</option>`).join('')}</select></label>` : '<p class="nota">Adicione um ataque na ficha.</p>' : '<p class="nota">Toque em um token e em Atacar.</p>'}</div>
+  <div>${alvos.length > 1 ? `<div class="lutador"><div><small>Defendem</small><b>${esc(alvos.map(t => t.nome).join(', '))}</b></div></div>` : lado(td, 'Defende')}${td ? fd && a ? `<label class="cp"><span>Como</span><select id="du-def"><option value="">${perg ? 'O jogador escolhe' : 'Melhor defesa'}</option>${perg ? `<option value="auto" ${D.def === 'auto' ? 'selected' : ''}>Melhor defesa</option>` : ''}${ops.map(d => `<option value="${d}" ${D.def === d ? 'selected' : ''}>${R.DEFESAS[d]} (${R.precDefesa(fd, d, a)})</option>`).join('')}</select></label>` : '' : '<p class="nota">Toque em outro token e em Defender.</p>'}</div></div>
+  <p id="du-conta"></p><div class="fila"><label class="cp n"><span>Modificador</span><input type="number" id="du-mod" value="${D.mod}"></label><button class="bt forte" data-do="dueloRolar" ${a && td ? '' : 'disabled'}>Rolar dados</button>${gm() && td && ta && alvos.length === 1 ? '<button class="bt" data-do="dueloTrocar">Inverter</button>' : ''}<button class="bt fantasma" data-do="dueloFim">Fechar</button></div>`);
+  contaDuelo();
+}
+function contaDuelo() {
+  const V = A.V, D = A.duelo, e = $('#du-conta'), tk = i => V.tokens.find(t => t.id === i), f = V.fichas[tk(D.atk)?.ficha], a = f?.ataques.find(x => x.id === D.ataque); if (!e) return; if (!a || !D.defs.length) return e.textContent = '';
+  const col = gm() && mesa.colado(f, a) ? -3 : 0, p = R.precAtaque(f, a, col) + D.mod, soma = `Rola 2d8 ${sinal(p)}${col ? ' (inimigo colado)' : ''}`, dano = `Dano base ${R.danoBase(f, a)}.`, fd = gm() && D.defs.length === 1 && V.fichas[tk(D.defs[0]).ficha];
+  if (!fd) return e.textContent = `${soma}. ${dano}`;
+  const d = D.def && D.def !== 'auto' ? D.def : fd.defesa === 'perguntar' && !D.def ? '' : R.escolherDefesa(fd, a), pd = d && R.precDefesa(fd, d, a);
+  e.textContent = R.aberto(fd) ? `${soma}. Acerto garantido: o alvo está indefeso. ${dano}` : !d ? `${soma}. O número para acertar depende da defesa que o jogador escolher. ${dano}` : d === 'esq' ? `${soma}. Precisa de ${9 + pd}: ${R.precisaDados(9 + pd, p, a.crit, !(f.capanga && !fd.capanga))}. ${dano}` : `${soma}. Precisa superar a defesa, que rola 2d8 ${sinal(pd)}. ${dano}`;
 }
 function desenharIni() {
   const V = A.V, i = V.ini; if (!i.ativa) return html($('#ini'), gm() ? '<button class="bt larga" data-do="i" data-t="iniRolar">Rolar iniciativa de todos</button>' : '');
@@ -232,8 +253,8 @@ function desenharIni() {
 }
 const dd = d => `<span class="dds">${d.map(n => `<i>${n}</i>`).join('')}</span>`, sinal = n => n < 0 ? `− ${-n}` : `+ ${n}`;
 function linhaRes(r) {
-  const como = r.def === 'esq' && r.dif != null ? `contra Esquiva ${r.dif}` : r.totalDef != null ? `contra ${{ cc: 'bloqueio', lm: 'leitura', tec: 'técnica' }[r.def]} ${r.totalDef}` : '';
-  return `<div class="res ${r.acerto ? 'ok' : 'no'}"><b>${r.acerto ? `${r.dano} de dano` : 'Errou'}</b> ${r.acerto ? 'em' : ''} ${esc(r.alvo)} <small>${como}${r.motivo ? ` (${r.motivo})` : ''}${r.acerto ? `. ${r.base}${r.dureza ? ` − ${r.dureza} de dureza` : ''} × grau ${r.grau}` : ''}${r.abs ? `. Armadura absorveu ${-r.abs}` : ''}${r.sangra ? `. Sangramento +${r.sangra}` : ''}</small>${r.estado ? ` <b class="est">${esc(r.estado)}</b>` : ''}</div>`;
+  const como = r.def === 'esq' && r.dif != null ? `precisava de ${r.dif}${r.nosDados ? `, ${r.nosDados}` : ''}` : r.totalDef != null ? `contra ${{ cc: 'bloqueio', lm: 'leitura', tec: 'técnica' }[r.def]} ${r.totalDef}, precisava de ${r.precisa}` : '';
+  return `<div class="res ${r.acerto ? 'ok' : 'no'}"><b>${r.acerto ? `${r.dano} de dano` : 'Errou'}</b> ${r.acerto ? 'em' : ''} ${esc(r.alvo)} <small>${como}${r.motivo ? ` (${r.motivo})` : ''}${r.acerto ? `. ${r.base}${r.dureza ? ` − ${r.dureza} de dureza` : ''} × grau ${r.grau}` : ''}${r.abs ? `. Armadura absorveu ${-r.abs}` : ''}${r.sangra ? `. Sangramento +${r.sangra}` : ''}${vidaTxt(r) ? `. ${vidaTxt(r)}` : ''}</small>${r.estado ? ` <b class="est">${esc(r.estado)}</b>` : ''}</div>`;
 }
 function linhaLog(e) {
   const q = `<b class="q">${esc(e.quem)}</b>`, s = e.sec ? '<small class="seg">só o mestre vê</small>' : '';
@@ -257,12 +278,16 @@ function desenharDefesa() {
 }
 
 // ---------- efeitos ----------
+const vidaTxt = r => r.vida && r.vida[0] !== r.vida[1] ? `Vida ${r.vida[0]} → ${r.vida[1]}` : '';
+function placar(e) {
+  return `<div class="placar">${e.res.map(r => `<div class="${r.acerto ? 'ok' : 'no'}"><h3>${r.crit ? 'Acerto crítico' : r.acerto ? 'Acertou' : 'Errou'} ${esc(r.alvo)}</h3><dl><div><dt>Rolagem</dt><dd>${e.simular ? '8' : r.soma} ${sinal(r.prec)} = ${r.total}</dd></div><div><dt>Precisava</dt><dd>${r.precisa ?? 'Nada'}</dd></div><div><dt>Dano</dt><dd>${r.acerto ? r.dano : 0}</dd></div></dl><p>${[r.nosDados || r.motivo, r.acerto ? `${r.liquido} × grau ${r.grau}` : '', vidaTxt(r), r.estado].filter(Boolean).map(esc).join('. ')}</p></div>`).join('')}</div>`;
+}
 let tDado; const calmo = matchMedia('(prefers-reduced-motion: reduce)').matches;
 function mostrarFx(e) {
   if (e.t === 'num') { const el = els.get(e.token); if (!el) return; const n = document.createElement('span'); n.className = 'flutua ' + e.k; n.textContent = e.k === 'erro' ? 'Errou' : (e.n > 0 ? '+' : '−') + Math.abs(e.n); el.append(n); setTimeout(() => n.remove(), 1500); if (e.k === 'vit' && e.n < 0) { el.classList.remove('dor'); void el.offsetWidth; el.classList.add('dor'); } return; }
   if (e.t !== 'dados') return; const b = $('#dados'); clearTimeout(tDado); clearInterval(b._i); const d = e.d.slice(0, 8);
-  b.className = ''; b.hidden = false; b.style.bottom = $('#acoes').offsetHeight + 14 + 'px'; b.innerHTML = `<p>${esc(e.quem)}: ${esc(e.titulo)}</p><div class="rol">${d.map(() => '<span class="d8"><i></i></span>').join('')}<strong></strong></div><p class="txt"></p>`;
-  const f = () => $$('.d8 i', b).forEach((x, i) => x.textContent = d[i]), fim = () => { clearInterval(b._i); f(); b.classList.add('parou', e.ok === true ? 'ok' : e.ok === false ? 'no' : 'neutro'); if (e.crit) b.classList.add('crit'); b.querySelector('strong').textContent = e.total; b.querySelector('.txt').textContent = e.txt; tDado = setTimeout(() => b.hidden = true, 4200); };
+  b.className = ''; b.hidden = false; b.style.bottom = $('#acoes').offsetHeight + ($('#duelo').parentNode === quadro ? $('#duelo').offsetHeight : 0) + 14 + 'px'; b.innerHTML = `<p>${esc(e.quem)}: ${esc(e.titulo)}</p><div class="rol">${d.map(() => '<span class="d8"><i></i></span>').join('')}<strong></strong></div><p class="txt"></p>`;
+  const f = () => $$('.d8 i', b).forEach((x, i) => x.textContent = d[i]), fim = () => { clearInterval(b._i); f(); b.classList.add('parou', e.ok === true ? 'ok' : e.ok === false ? 'no' : 'neutro'); if (e.crit) b.classList.add('crit'); b.querySelector('strong').textContent = e.total; const tx = b.querySelector('.txt'); if (e.res) tx.outerHTML = placar(e); else tx.textContent = e.txt; tDado = setTimeout(() => b.hidden = true, e.res ? 9000 : 4200); };
   if (calmo) return fim(); let n = 0; b._i = setInterval(() => { if (++n > 9) return fim(); $$('.d8 i', b).forEach(x => x.textContent = 1 + Math.floor(Math.random() * e.faces)); }, 65);
 }
 function torrada(t) { const e = document.createElement('div'); e.textContent = t; $('#torradas').append(e); setTimeout(() => e.remove(), 5500); }
@@ -291,6 +316,10 @@ const FAZ = {
   testar: (b, f) => { const { tipo, k } = b.dataset; janela(`Rolar ${b.textContent}`, `<div class="campos"><label class="cp"><span>Dificuldade (opcional)</span><input name="dif" type="number" min="1" autofocus></label><label class="cp"><span>Modificador</span><input name="mod" type="number" value="0"></label></div>${gm() ? '<label class="ck"><input type="checkbox" name="sec"><span>Rolar em segredo</span></label>' : ''}`, 'Rolar 2d8', d => enviar({ t: 'teste', ficha: f, tipo, k, dif: +d.dif || 0, mod: +d.mod || 0, sec: !!d.sec })); },
   mirar: (b, f) => mirar(b.dataset.f || f, b.dataset.id), disparar, largar: () => { A.mira = null; desenharMira(); desenhar(); },
   defender: b => { const e = $('#defesa'); enviar({ t: 'defender', id: e.dataset.id, token: e.dataset.token, def: b.dataset.def, mod: +$('#def-mod').value || 0, cha: +$('#def-cha').value || 0 }); $('#defesa').hidden = true; setTimeout(() => { defAtual = ''; desenhar(); }, 700); },
+  dueloAtk: () => { const D = A.duelo; D.atk = A.sel; D.defs = D.defs.filter(i => i !== A.sel); D.ataque = ''; desenhar(); },
+  dueloDef: () => { const D = A.duelo, V = A.V, i = A.sel; if (!i) return; if (D.atk === i) D.atk = ''; if (!gm() && !D.atk) D.atk = V.tokens.find(t => t.ficha && t.id !== i)?.id || ''; const f = V.fichas[V.tokens.find(t => t.id === D.atk)?.ficha], area = (f?.ataques.find(x => x.id === D.ataque) || f?.ataques[0])?.area; D.defs = D.defs.includes(i) ? area && D.defs.length > 1 ? D.defs.filter(x => x !== i) : D.defs : area ? [...D.defs, i] : [i]; D.def = ''; desenhar(); },
+  dueloTrocar: () => { const D = A.duelo;[D.atk, D.defs] = [D.defs[0], [D.atk]]; D.ataque = D.def = ''; desenhar(); }, dueloFim: () => { A.duelo = { atk: '', defs: [], ataque: '', def: '', mod: 0 }; desenhar(); },
+  dueloRolar: b => { const D = A.duelo, f = A.V.tokens.find(t => t.id === D.atk)?.ficha; if (!f || !D.defs.length) return; b.disabled = true; setTimeout(() => { b.disabled = false; }, 900); enviar({ t: 'atacar', ficha: f, ataque: D.ataque, alvos: D.defs, mod: D.mod, def: D.def }); },
   forcar: b => { A.forcar = b.dataset.id; desenhar(); },
   trocarFoto: (b, f) => pedirArquivo('image/*', async a => { try { const i = await lerImagem(a, 384); enviar({ t: 'foto', ficha: f, data: i.data }); } catch { torrada('Não consegui abrir essa imagem.'); } }),
   descansar: (b, f) => enviar({ t: 'descansar', ficha: f }), porNoMapa: (b, f) => enviar({ t: 'porNoMapa', ficha: f }), duplicar: (b, f) => enviar({ t: 'duplicar', ficha: f }),
@@ -319,14 +348,16 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-do]'
 const fila = new Map();
 function descarregar(k) { const x = fila.get(k); if (!x) return; clearTimeout(x.t); fila.delete(k); enviar(x.a); }
 document.addEventListener('input', e => {
-  const i = e.target; if (i.id === 'mira-mod') A.mira.mod = +i.value || 0; if (i.id === 'mira-sim') A.mira.sim = i.checked;
+  const i = e.target; if (i.id === 'mira-mod') A.mira.mod = +i.value || 0; if (i.id === 'du-mod') { A.duelo.mod = +i.value || 0; contaDuelo(); } if (i.id === 'mira-sim') A.mira.sim = i.checked;
   const f = i.dataset.p && i.closest('[data-ficha]')?.dataset.ficha; if (!f) return; const p = i.dataset.p, k = f + p, v = i.type === 'checkbox' ? i.checked : i.type === 'number' ? (i.value === '' || i.value === '-' ? null : +i.value) : i.value; if (v === null) return;
   recentes.set(k, Date.now()); clearTimeout(fila.get(k)?.t); fila.set(k, { a: { t: 'set', ficha: f, p, v }, t: setTimeout(() => descarregar(k), 250) }); if (i.type === 'checkbox' || i.tagName === 'SELECT') descarregar(k);
 });
-document.addEventListener('change', e => { const i = e.target; if (i.id === 'cena-sel') { const v = i.value; $('#topo')._h = ''; return enviar(v === '+' ? { t: 'cenaNova' } : { t: 'cenaIr', id: v }); } const f = i.dataset.p && i.closest('[data-ficha]')?.dataset.ficha; if (f) { descarregar(f + i.dataset.p); setTimeout(() => desenhar(), 950); } });
+document.addEventListener('change', e => { const i = e.target; if (i.id === 'du-atq') { A.duelo.ataque = i.value; A.duelo.def = ''; return desenhar(); } if (i.id === 'du-def') { A.duelo.def = i.value; return desenhar(); } if (i.id === 'cena-sel') { const v = i.value; $('#topo')._h = ''; return enviar(v === '+' ? { t: 'cenaNova' } : { t: 'cenaIr', id: v }); } const f = i.dataset.p && i.closest('[data-ficha]')?.dataset.ficha; if (f) { descarregar(f + i.dataset.p); setTimeout(() => desenhar(), 950); } });
 document.addEventListener('submit', e => { if (e.target.id === 'login') entrar(e); if (e.target.id === 'fala') { e.preventDefault(); const t = $('#fala-txt'); if (t.value.trim()) { enviar({ t: 'falar', txt: t.value, sec: $('#secreto').checked }); t.value = ''; $('#log').scrollTop = 1e9; } } });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && A.mira) FAZ.largar(); });
+{ const m = matchMedia('(max-width:820px)'), f = () => m.matches ? $('#quadro').append($('#duelo')) : $('#lado').prepend($('#duelo')); m.addEventListener('change', f); f(); new ResizeObserver(() => $('#duelo').style.bottom = $('#acoes').offsetHeight + 'px').observe($('#acoes')); }
 { const p = $('#puxador'); const por = w => { w = Math.max(300, Math.min(innerWidth * .6, w)); $('#mesa').style.setProperty('--doca', w + 'px'); local.gravar('doca', Math.round(w)); }; p.addEventListener('pointerdown', e => { p.setPointerCapture(e.pointerId); p.onpointermove = m => por(m.clientX); }); p.addEventListener('pointerup', () => p.onpointermove = null); p.addEventListener('keydown', e => { const d = { ArrowLeft: -24, ArrowRight: 24 }[e.key]; if (d) por($('#doca').offsetWidth + d); }); }
+$('#dados').addEventListener('click', () => { $('#dados').hidden = true; });
 addEventListener('pagehide', persistir); document.addEventListener('visibilitychange', () => { if (document.hidden) persistir(); });
 
 const s = local.ler('sessao'), cod = location.hash.slice(1).toUpperCase();

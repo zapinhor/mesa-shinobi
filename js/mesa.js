@@ -7,7 +7,7 @@ export const imagemValida = (s, max = 6e6) => typeof s === 'string' && s.length 
 const lim = (n, a, b, d = a) => Number.isFinite(+n) ? Math.min(b, Math.max(a, +n)) : d;
 const T = (s, m = 300) => String(s ?? '').slice(0, m);
 
-export const novaCena = (nome = 'Cena 1') => ({ id: uid(), nome, img: '', w: 1960, h: 1260, cel: 70, ox: 0, oy: 0, grade: true, metro: 1 });
+export const novaCena = (nome = 'Cena 1') => ({ id: uid(), nome, img: '', w: 1980, h: 1210, cel: 110, ox: 0, oy: 0, grade: true, metro: 1 });
 export function novoEstado(codigo, mestre) {
   const c = novaCena();
   return { v: 1, codigo, nome: `Mesa de ${mestre}`, mestre, cfg: { numeros: true, colado: true, nc: 4 }, cenas: [c], cena: c.id, tokens: [], fichas: {}, jogadores: {}, ini: { ativa: false, ordem: [], vez: 0, rodada: 1 }, log: [], pend: [] };
@@ -81,6 +81,10 @@ export class Mesa {
     const dep = R.estado(f); if (dep === 'Morrendo' && !f.sangra) { f.sangra = 1; r.sangra++; }
     r.estado = dep !== antes ? dep : ''; return r;
   }
+  colado(f, at) {
+    const S = this.S, eu = this.tokenDe(f.id);
+    return !!(eu && at.hab === 'cd' && S.cfg.colado && S.tokens.some(t => { const o = S.fichas[t.ficha]; return t.cena === S.cena && t.id !== eu.id && !t.oculto && o.tipo !== f.tipo && !R.parado(o) && t.x - eu.x < eu.tam + .6 && eu.x - t.x < t.tam + .6 && t.y - eu.y < eu.tam + .6 && eu.y - t.y < t.tam + .6; }));
+  }
   iniciarAtaque(q, a) {
     const S = this.S, f = S.fichas[a.ficha]; if (!this.pode(q, f)) return false;
     const at = f.ataques.find(x => x.id === a.ataque); if (!at) return false;
@@ -91,9 +95,9 @@ export class Mesa {
     for (const k of ['cha', 'sta']) if (at[k] > f.en[k].at) return this.ev.aviso(q, `${R.EN[k]} insuficiente: precisa de ${at[k]}, tem ${f.en[k].at}.`), false;
     const custo = {}; for (const k of ['cha', 'sta']) if (at[k]) custo[k] = this.mexerEnergia(f, k, -at[k]);
     const eu = this.tokenDe(f.id);
-    const perto = eu && at.hab === 'cd' && S.cfg.colado && S.tokens.some(t => { const o = S.fichas[t.ficha]; return t.cena === S.cena && t.id !== eu.id && !t.oculto && o.tipo !== f.tipo && !R.parado(o) && t.x - eu.x < eu.tam + 1 - .4 && eu.x - t.x < t.tam + 1 - .4 && t.y - eu.y < eu.tam + 1 - .4 && eu.y - t.y < t.tam + 1 - .4; });
+    const perto = this.colado(f, at);
     const p = { id: uid(), ficha: f.id, nome: f.nome, de: q.key || null, at: structuredClone(at), mod: lim(a.mod, -30, 30, 0), simular: !!a.simular, colado: perto ? -3 : 0, custo, sec: !!(eu?.oculto),
-      alvos: alvos.map(t => { const o = S.fichas[t.ficha]; return { token: t.id, ficha: o.id, nome: o.nome, mod: 0, def: R.aberto(o) ? 'nada' : o.defesa === 'perguntar' ? null : R.escolherDefesa(o, at) }; }) };
+      alvos: alvos.map(t => { const o = S.fichas[t.ficha]; return { token: t.id, ficha: o.id, nome: o.nome, mod: 0, def: R.aberto(o) ? 'nada' : q.mestre && R.defesasValidas(o, at).includes(a.def) ? a.def : o.defesa === 'perguntar' && !(q.mestre && a.def === 'auto') ? null : R.escolherDefesa(o, at) }; }) };
     if (p.simular && !alvos.every(t => S.fichas[t.ficha].capanga)) p.simular = false;
     S.pend.push(p); this.tentarResolver(p);
   }
@@ -104,16 +108,16 @@ export class Mesa {
     for (const x of p.alvos) {
       const o = S.fichas[x.ficha]; if (!o) continue;
       const r = R.resolver({ f, a: p.at, alvo: o, def: x.def, d, mod: p.mod, modDef: x.mod, simular: p.simular, colado: p.colado });
-      let h = {}; if (r.acerto) { h = this.ferir(o, r.dano, r.sangra, p.at.letal); desf.push({ ficha: o.id, vit: h.vit, abs: h.abs, sangra: h.sangra }); }
+      const antes = o.en.vit.at; let h = {}; if (r.acerto) { h = this.ferir(o, r.dano, r.sangra, p.at.letal); desf.push({ ficha: o.id, vit: h.vit, abs: h.abs, sangra: h.sangra }); }
       else this.fx({ t: 'num', token: x.token, k: 'erro', n: 0 }, p.sec);
       if (x.custo) desf.push({ ficha: o.id, cha: x.custo });
       if (p.at.hab === 'cc') delete o.cond.fintado;
-      res.push({ alvo: x.nome, ...r, abs: h.abs || 0, estado: h.estado || '' });
+      res.push({ alvo: x.nome, ...r, abs: h.abs || 0, estado: h.estado || '', vida: S.cfg.numeros || o.tipo === 'pj' ? [antes, o.en.vit.at, R.maxEn(o, 'vit')] : null });
     }
     if (!res.length) return;
     const g = res[0];
     this.registrar({ t: 'atq', quem: f.nome, golpe: p.at.nome, simular: p.simular, colado: !!p.colado, mod: p.mod, res, desf, sec: p.sec, de: p.de });
-    this.fx({ t: 'dados', quem: f.nome, titulo: p.at.nome, d: g.d, faces: 8, total: g.total, ok: res.some(r => r.acerto), txt: res.length === 1 ? (g.acerto ? `${g.crit ? 'Acerto crítico em' : 'Acertou'} ${g.alvo}: ${g.dano} de dano` : `${g.alvo} escapou`) : `Acertou ${res.filter(r => r.acerto).length} de ${res.length} alvos`, crit: g.crit }, p.sec, p.de);
+    this.fx({ t: 'dados', res, simular: p.simular, quem: f.nome, titulo: p.at.nome, d: g.d, faces: 8, total: g.total, ok: res.some(r => r.acerto), txt: res.length === 1 ? (g.acerto ? `${g.crit ? 'Acerto crítico em' : 'Acertou'} ${g.alvo}: ${g.dano} de dano` : `${g.alvo} escapou`) : `Acertou ${res.filter(r => r.acerto).length} de ${res.length} alvos`, crit: g.crit }, p.sec, p.de);
   }
   sangrar(t) { const f = this.S.fichas[t.ficha]; if (!f?.sangra || R.estado(f) === 'Morto' || f.capanga) return; const h = this.ferir(f, f.sangra * 2, 0); this.sis(`${f.nome} perde ${f.sangra * 2} de Vitalidade por sangramento.${h.estado ? ` ${h.estado}.` : ''}`, { sec: t.oculto }); }
 
