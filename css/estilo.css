@@ -104,3 +104,4 @@ dialog{background:var(--indigo);color:var(--luz);border:1px solid var(--linha);b
 [data-alca=nw],[data-alca=w],[data-alca=sw]{left:0}[data-alca=n],[data-alca=s],[data-alca=r]{left:50%}[data-alca=ne],[data-alca=e],[data-alca=se]{left:100%}[data-alca=nw],[data-alca=n],[data-alca=ne]{top:0}[data-alca=w],[data-alca=e]{top:50%}[data-alca=sw],[data-alca=s],[data-alca=se]{top:100%}[data-alca=nw],[data-alca=se]{cursor:nwse-resize}[data-alca=ne],[data-alca=sw]{cursor:nesw-resize}[data-alca=n],[data-alca=s]{cursor:ns-resize}[data-alca=e],[data-alca=w]{cursor:ew-resize}
 #alcas [data-alca=r]{top:calc(-30px/var(--zr,1));border-radius:50%;background:var(--lua);cursor:grab}#alcas.de-token [data-alca=r]{left:0;top:0}.objeto.sel{outline:0}
 @media(pointer:coarse){#alcas i{--t:calc(20px/var(--zr,1))}}
+.fora{display:inline-flex}.pj .capa{flex-wrap:wrap}

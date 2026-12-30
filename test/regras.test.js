@@ -138,3 +138,11 @@ test('tabuleiro: forma, ordem e espelho de objeto e token, só para o mestre', (
   m.acao(G, { t: 'objDuplicar', id: o.id }); m.acao(G, { t: 'objOrdem', id: o.id, frente: true }); assert.equal(m.S.objs.length, 2); assert.equal(m.S.objs[1].id, o.id);
   m.acao(G, { t: 'token', id: t.id, tam: 2.25, rot: 405, fx: true, livre: true }); assert.deepEqual([t.tam, t.rot, t.fx, t.livre], [2.25, 45, true, true]); assert.deepEqual(lerArquivo(JSON.parse(JSON.stringify(m.exportar()))).estado, { ...m.S, pend: [] });
 });
+test('jogador removido ou fora do mapa volta com a mesma ficha', () => {
+  const m = new Mesa(novoEstado('ABCDEF', 'M'), {}, { mudou() {}, fx() {}, aviso() {}, move() {} }), h = 'a'.repeat(64); m.entrar('j_ana', 'Ana', h); const f = Object.values(m.S.fichas)[0]; f.nome = 'Rin'; f.ryos = 77;
+  m.acao(G, { t: 'tirarToken', id: m.S.tokens[0].id }); assert.equal(m.S.tokens.length, 0); m.acao(G, { t: 'todosNoMapa' }); assert.equal(m.S.tokens.length, 1);
+  m.acao(G, { t: 'apagarFicha', ficha: f.id }); assert.equal(Object.keys(m.S.jogadores).length, 0); assert.ok(!JSON.stringify(m.visao({ key: 'j_leo' })).includes('Rin'));
+  const r = lerArquivo(JSON.parse(JSON.stringify(m.exportar()))); assert.deepEqual(r.estado.fora, m.S.fora);
+  assert.equal(m.entrar('j_ana', 'Ana', h), null); assert.equal(Object.values(m.S.fichas)[0].ryos, 100); m.acao({ key: 'j_ana' }, { t: 'voltarJogador', key: 'j_ana' }); assert.equal(m.S.fora.length, 1);
+  m.acao(G, { t: 'voltarJogador', key: 'j_ana' }); assert.deepEqual(Object.values(m.S.fichas).map(x => x.ryos), [77]); assert.equal(m.S.jogadores.j_ana.ficha, f.id); assert.equal(m.S.tokens.length, 1); assert.equal(m.S.tokens[0].ficha, f.id); assert.equal(m.entrar('j_ana', 'Ana', h), null); assert.equal(m.S.fora.length, 0);
+});

@@ -10,7 +10,7 @@ const T = (s, m = 300) => String(s ?? '').slice(0, m);
 export const novaCena = (nome = 'Cena 1') => ({ id: uid(), nome, img: '', w: 1980, h: 1210, cel: 110, ox: 0, oy: 0, grade: true, metro: 1, fog: null });
 export function novoEstado(codigo, mestre) {
   const c = novaCena();
-  return { v: 1, codigo, nome: `Mesa de ${mestre}`, mestre, cfg: { numeros: true, colado: true, nc: 4 }, cenas: [c], cena: c.id, tokens: [], fichas: {}, jogadores: {}, ini: { ativa: false, ordem: [], vez: 0, rodada: 1 }, log: [], pend: [], objs: [], acervo: [], sets: [], notas: [] };
+  return { v: 1, codigo, nome: `Mesa de ${mestre}`, mestre, cfg: { numeros: true, colado: true, nc: 4 }, cenas: [c], cena: c.id, tokens: [], fichas: {}, jogadores: {}, ini: { ativa: false, ordem: [], vez: 0, rodada: 1 }, log: [], pend: [], objs: [], acervo: [], sets: [], notas: [], fora: [] };
 }
 const ID = v => typeof v === 'string' && /^[\w-]{1,40}$/.test(v);
 // Névoa: grade própria de '0' (coberto) e '1' (revelado), mais fina que a do mapa.
@@ -43,6 +43,7 @@ export function lerArquivo(j) {
   for (const f of Object.values(e.fichas || {})) { const n = R.normalizar(f); s.fichas[n.id] = n; }
   s.tokens = (e.tokens || []).filter(t => s.fichas[t.ficha] && s.cenas.some(c => c.id === t.cena)).map(t => ({ id: T(t.id, 40), cena: t.cena, ficha: t.ficha, x: lim(t.x, -50, 500, 0), y: lim(t.y, -50, 500, 0), tam: lim(t.tam, .5, 20, 1), oculto: !!t.oculto, ...visual(t) }));
   for (const [k, p] of Object.entries(e.jogadores || {})) if (Object.hasOwn(e.jogadores, k) && k !== '__proto__') s.jogadores[k] = { nome: T(p.nome, 40), hash: T(p.hash, 80), ficha: s.fichas[p.ficha] ? p.ficha : null };
+  s.fora = (Array.isArray(e.fora) ? e.fora : []).slice(-30).filter(x => typeof x?.key === 'string' && x.key !== '__proto__' && x.ficha).map(x => ({ key: T(x.key, 60), nome: T(x.nome, 40), hash: T(x.hash, 80), ficha: R.normalizar(x.ficha) }));
   s.sets = (e.sets || []).slice(0, 100).filter(x => ID(x?.id)).map(x => ({ id: x.id, nome: T(x.nome, 60) }));
   s.objs = (e.objs || []).slice(0, 1000).map(o => normObj(o, true)).filter(o => s.cenas.some(c => c.id === o.cena));
   s.acervo = (e.acervo || []).slice(0, 500).map(o => normObj(o)); s.notas = (e.notas || []).slice(0, 300).map(normNota);
@@ -58,7 +59,7 @@ export class Mesa {
   get cena() { return this.S.cenas.find(c => c.id === this.S.cena); }
   pode(q, f) { return !!f && (q.mestre || (q.key && f.dono === q.key)); }
   exportar() { return { app: 'mesa-shinobi', versao: 1, salvoEm: new Date().toISOString(), estado: this.S, imagens: this.usadas() }; }
-  imgs() { const S = this.S, fs = Object.values(S.fichas); return new Set([...S.cenas, ...fs, ...fs.flatMap(f => f.itens), ...S.objs, ...S.acervo].map(x => x.img)); }
+  imgs() { const S = this.S, fs = [...Object.values(S.fichas), ...(S.fora || []).map(x => x.ficha)]; return new Set([...S.cenas, ...fs, ...fs.flatMap(f => f.itens), ...S.objs, ...S.acervo].map(x => x.img)); }
   usadas() { const u = {}; for (const i of this.imgs()) if (i && this.img[i]) u[i] = this.img[i]; return u; }
   guardarImg(data, max) { if (!imagemValida(data, max)) return ''; const i = uid(); this.img[i] = data; return i; }
   soltarImg(i) { if (i && !this.imgs().has(i)) delete this.img[i]; }
@@ -250,9 +251,17 @@ const ACOES = {
   }],
   duplicar: [1, editar((m, f) => { const n = R.normalizar({ ...structuredClone(f), id: undefined, dono: null, tipo: 'npc', besta: '' }); n.nome = `${f.nome} (cópia)`; m.S.fichas[n.id] = n; const t = m.tokenDe(f.id); if (t) { m.colocar(n.id); Object.assign(m.tokenDe(n.id), { tam: t.tam, ...visual(t) }); m.tokenDe(n.id).oculto = t.oculto; } m.ev.criada?.(n.id); })],
   apagarFicha: [1, editar((m, f) => {
+    const p = f.dono && m.S.jogadores[f.dono]; if (p) m.S.fora = [...(m.S.fora || []).filter(x => x.key !== f.dono), { key: f.dono, nome: p.nome, hash: p.hash, ficha: f }].slice(-30);
     delete m.S.fichas[f.id]; m.S.tokens = m.S.tokens.filter(t => t.ficha !== f.id); m.limparIni(); m.S.pend = m.S.pend.filter(p => p.ficha !== f.id && !p.alvos.some(x => x.ficha === f.id)); m.soltarImg(f.img);
     if (f.dono) { delete m.S.jogadores[f.dono]; m.ev.expulsar?.(f.dono); }
   })],
+  /** Devolve um jogador removido, com a mesma ficha e a mesma senha. Se ele já entrou de novo com ficha nova, a antiga volta no lugar. */
+  voltarJogador: [1, (m, q, a) => {
+    const x = m.S.fora?.find(x => x.key === a.key); if (!x) return false; m.S.fora = m.S.fora.filter(y => y !== x); const p = Object.hasOwn(m.S.jogadores, x.key) ? m.S.jogadores[x.key] : null, nova = p && m.S.fichas[p.ficha];
+    if (nova) { delete m.S.fichas[nova.id]; for (const t of m.S.tokens) if (t.ficha === nova.id) t.ficha = x.ficha.id; m.S.pend = m.S.pend.filter(d => d.ficha !== nova.id && !d.alvos.some(y => y.ficha === nova.id)); m.soltarImg(nova.img); }
+    m.S.jogadores[x.key] = { nome: x.nome, hash: p?.hash || x.hash, ficha: x.ficha.id }; m.S.fichas[x.ficha.id] = x.ficha; m.colocar(x.ficha.id); m.ev.criada?.(x.ficha.id);
+  }],
+  esquecerJogador: [1, (m, q, a) => { const x = m.S.fora?.find(x => x.key === a.key); if (!x) return false; m.S.fora = m.S.fora.filter(y => y !== x); m.soltarImg(x.ficha.img); for (const i of x.ficha.itens) m.soltarImg(i.img); }],
   /** Joga fora NPCs derrotados. Nunca mexe em jogador nem no bestiário. Só o último descarte pode voltar. */
   descartar: [1, (m, q, a) => {
     const l = Object.values(m.S.fichas).filter(f => !f.dono && !f.besta && R.estado(f) && (!a.ficha || f.id === a.ficha)); if (!l.length) return false;
@@ -339,6 +348,7 @@ const ACOES = {
   notaTirar: [1, (m, q, a) => { m.S.notas = m.S.notas.filter(n => n.id !== a.id); }],
   novaSenha: [1, (m, q, a) => { const p = Object.hasOwn(m.S.jogadores, a.key) && m.S.jogadores[a.key]; if (!p) return false; p.hash = ''; m.ev.aviso(q, `${p.nome} pode entrar com uma senha nova.`); }],
   porNoMapa: [1, editar((m, f) => m.colocar(f.id))],
+  todosNoMapa: [1, m => { for (const p of Object.values(m.S.jogadores)) if (m.S.fichas[p.ficha]) m.colocar(p.ficha); }],
   token: [1, (m, q, a) => { const t = m.S.tokens.find(x => x.id === a.id); if (!t) return false; if (a.tam) t.tam = lim(a.tam, .5, 20, 1); for (const k of ['fx', 'fy', 'livre']) if (typeof a[k] === 'boolean') t[k] = a[k]; if (Number.isFinite(a.rot)) t.rot = a.rot % 360; if (typeof a.oculto === 'boolean') t.oculto = a.oculto; }],
   tirarToken: [1, (m, q, a) => { m.S.tokens = m.S.tokens.filter(t => t.id !== a.id); m.limparIni(); }],
   cenaNova: [1, (m) => { const c = novaCena(`Cena ${m.S.cenas.length + 1}`); m.S.cenas.push(c); ACOES.cenaIr[1](m, null, { id: c.id }); }],
