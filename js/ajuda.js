@@ -150,7 +150,7 @@ export function painelAjuda(el, ficha = () => null) {
     alvo.innerHTML = `${hist.length ? '<button type="button" class="bt mini fantasma aj-volta">Voltar</button>' : ''}<h2>${esc(t.t)}</h2>${t.sub ? `<p class="sub">${esc(t.sub)}</p>` : ''}
     ${t.pre ? `<p class="aj-pre"><b>Precisa de:</b> ${esc(t.pre)}${c ? c.falta.length ? `<span class="no"> Falta: ${esc(c.falta.join('; '))}.</span>` : c.ver.length ? '<span> Confira no livro.</span>' : '<span class="ok"> Você já cumpre.</span>' : ''}</p>` : ''}<p>${esc(t.x)}</p>
     <div class="fila"><a class="bt forte" href="${link(t.b, t.p)}" target="_blank" rel="noopener">Abrir o livro nesta página</a><button type="button" class="bt aj-ler" aria-pressed="${aberto}">${aberto ? 'Fechar leitura' : 'Ler aqui'}</button></div><p class="nota">${esc(fonte(t.b, t.p))}</p>
-    ${aberto ? `<iframe class="aj-pdf" title="${esc(fonte(t.b, t.p))}" src="${link(t.b, t.p)}"></iframe>` : ''}
+    ${aberto ? `<iframe class="aj-pdf" title="${esc(fonte(t.b, t.p))}" src="${link(t.b, t.p)}&navpanes=0&view=FitH"></iframe>` : ''}
     ${t.rel?.length ? `<h4>${t.id.startsWith('cla:') ? 'O que ele libera' : 'Veja também'}</h4><div class="aj-l">${t.rel.map(tema).filter(Boolean).map(bot).join('')}</div>` : ''}`;
   }
   const api = {
