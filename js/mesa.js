@@ -238,8 +238,12 @@ const ACOES = {
     delete e.desf; e.desfeito = true;
   }],
   npc: [1, (m, q, a) => {
+    const op = { nc: a.nc, estilo: a.estilo, papel: a.papel, dist: a.dist, vida: a.vida, vidaN: +a.vidaN || 0, elem: a.elem, fixos: a.fixos && typeof a.fixos === 'object' ? a.fixos : {}, livro: !!a.livro };
+    if (a.ficha) { // sortear de novo: troca tudo, menos quem ele é
+      const v = m.S.fichas[a.ficha]; if (!v || v.dono) return false; const n = gerarNPC({ ...op, nome: v.nome }); Object.assign(n, { id: v.id, img: v.img, besta: v.besta, historia: v.historia, notas: v.notas }); m.S.fichas[v.id] = n; for (const i of v.itens) m.soltarImg(i.img); return;
+    }
     const n = lim(a.qtd, 1, 12, 1) | 0; let ult;
-    for (let i = 0; i < n; i++) { const f = a.branco ? R.normalizar({ tipo: 'npc', nome: a.nome || 'Novo NPC', nc: a.nc, nivel: R.nivelPorNC(a.nc), perAtr: true }) : gerarNPC({ nc: a.nc, estilo: a.estilo, papel: a.papel, nome: a.nome ? n > 1 ? `${T(a.nome, 60)} ${i + 1}` : T(a.nome, 60) : a.papel === 'capanga' && n > 1 ? `Capanga ${i + 1}` : '' }); if (m.S.sets.some(s => s.id === a.besta) || a.besta === 'geral') f.besta = a.besta; m.S.fichas[f.id] = f; ult = f; if (a.mapa && !f.besta) { m.colocar(f.id); if (a.oculto) m.tokenDe(f.id).oculto = true; } }
+    for (let i = 0; i < n; i++) { const f = a.branco ? R.normalizar({ tipo: 'npc', nome: a.nome || 'Novo NPC', nc: a.nc, nivel: R.nivelPorNC(a.nc), perAtr: true }) : gerarNPC({ ...op, nome: a.nome ? n > 1 ? `${T(a.nome, 60)} ${i + 1}` : T(a.nome, 60) : a.papel === 'capanga' && n > 1 ? `Capanga ${i + 1}` : '' }); if (m.S.sets.some(s => s.id === a.besta) || a.besta === 'geral') f.besta = a.besta; m.S.fichas[f.id] = f; ult = f; if (a.mapa && !f.besta) { m.colocar(f.id); if (a.oculto) m.tokenDe(f.id).oculto = true; } }
     m.ev.criada?.(ult.id);
   }],
   duplicar: [1, editar((m, f) => { const n = R.normalizar({ ...structuredClone(f), id: undefined, dono: null, tipo: 'npc', besta: '' }); n.nome = `${f.nome} (cópia)`; m.S.fichas[n.id] = n; const t = m.tokenDe(f.id); if (t) { m.colocar(n.id); m.tokenDe(n.id).tam = t.tam; m.tokenDe(n.id).oculto = t.oculto; } m.ev.criada?.(n.id); })],

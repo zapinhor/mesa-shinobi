@@ -16,7 +16,7 @@ test('críticos, falhas, graus e dureza', () => {
   assert.deepEqual([4, 8, 9, 11, 12, 14, 15].map(R.grau), [1, 1, 2, 2, 3, 3, 4]);
   r = R.resolver({ f, a: at({ crit: 14 }), alvo, def: 'esq', d: [7, 7] }); assert.equal(r.grau, 4); });
 test('capanga não crita contra herói; simular vale 8', () => {
-  const c = gerarNPC({ nc: 4, papel: 'capanga' }); assert.equal(c.en.vit.max, 1); assert.equal(R.hc(c, 'esq'), 7); assert.equal(R.danoBase(c, c.ataques[0]), 2);
+  const c = gerarNPC({ nc: 4, papel: 'capanga', livro: true }); assert.equal(c.en.vit.max, 1); assert.equal(R.hc(c, 'esq'), 7); assert.equal(R.danoBase(c, c.ataques[0]), 2);
   const r = R.resolver({ f: c, a: c.ataques[0], alvo: sasuke(), def: 'esq', d: [8, 8] }); assert.ok(!r.crit); assert.equal(r.grau, 3);
   const s = R.resolver({ f: sasuke(), a: at(), alvo: c, def: 'esq', d: [1, 1], simular: true }); assert.equal(s.total, 16); assert.ok(s.acerto); assert.equal(s.grau, 1); });
 test('teste contra teste: empate vai para a maior precisão', () => {
@@ -88,3 +88,12 @@ test('bestiário: sets, puxar cópias, notas e ida e volta no arquivo', () => {
   m.acao(G, { t: 'notaNova' }); m.acao(G, { t: 'notaSet', id: m.S.notas[0].id, p: 'texto', v: 'segredo' }); assert.equal(m.visao({ key: 'ana' }).notas.length, 0); m.acao(G, { t: 'notaSet', id: m.S.notas[0].id, p: 'pub', v: true }); assert.equal(m.visao({ key: 'ana' }).notas.length, 1);
   m.acao(G, { t: 'fog', op: 'on', v: true }); m.acao(G, { t: 'acNovo', tipo: 'item', nome: 'X' }); m.acao(G, { t: 'objPor', id: m.S.acervo[0].id }); assert.ok(!JSON.stringify(m.visao({ key: 'ana' })).includes('Guardião'));
   const r = lerArquivo(JSON.parse(JSON.stringify(m.exportar()))); assert.deepEqual(r.estado, { ...m.S, pend: [] }); m.acao(G, { t: 'setTirar', id: s }); assert.equal(m.S.fichas[b.id].besta, 'geral'); });
+
+test('capanga normal tem ficha completa; opções do sorteio valem', () => {
+  for (let i = 0; i < 40; i++) for (const dist of ['focada', 'equilibrada', 'caotica']) for (const nc of [4, 9, 20]) {
+    const f = gerarNPC({ nc, papel: 'capanga', dist }), p = R.pontosNC(nc), so = o => Object.values(o).reduce((a, b) => a + (b.pts ?? b), 0);
+    assert.equal(f.capanga, false); assert.equal(f.en.vit.at, 10 + 3 * f.atr.vig + 5 * nc); assert.equal(so(f.atr), Math.round(p.atr * .75)); assert.equal(so(f.per), Math.round(p.per * .75)); assert.ok(Object.values(f.per).every(x => x.pts <= p.limite)); assert.ok(R.ataquesDe(f).length > 0); assert.equal(so(f.hcBase), 12); assert.ok(so(f.soc) >= 2);
+  }
+  const f = gerarNPC({ nc: 8, fixos: { for: 8, vig: 0 }, vida: 'valor', vidaN: 77, estilo: 'ninjutsu', elem: 'Raiton' }); assert.equal(f.atr.for, 8); assert.equal(f.atr.vig, 0); assert.equal(f.en.vit.at, 77); assert.ok(f.poderes.some(p => p.nome === 'Raiton')); assert.equal(Object.values(f.atr).reduce((a, b) => a + b), 36);
+  const m = mesa(); m.acao(G, { t: 'npc', nc: 4, papel: 'capanga', livro: true, nome: 'Zé', mapa: true }); const z = Object.values(m.S.fichas).find(x => x.nome === 'Zé'); assert.equal(z.en.vit.at, 1); m.acao(G, { t: 'npc', ficha: z.id, nc: 6, papel: 'capanga' }); const n = m.S.fichas[z.id]; assert.equal(n.nome, 'Zé'); assert.ok(n.en.vit.at >= 40); assert.equal(m.S.tokens.filter(t => t.ficha === z.id).length, 1);
+  const a = m.S.jogadores.ana.ficha, antes = m.S.fichas[a]; m.acao(G, { t: 'npc', ficha: a, nc: 4 }); assert.equal(m.S.fichas[a], antes); });
