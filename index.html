@@ -16,17 +16,19 @@
 <main id="entrada" hidden></main>
 <div id="mesa" hidden>
   <header id="topo"></header>
-  <aside id="doca" aria-label="Fichas"></aside>
+  <aside id="doca" aria-label="Fichas e ferramentas"><nav id="abas-doca"></nav><div id="d-fichas"></div><div id="d-besta" hidden></div><div id="d-cena" hidden></div><div id="d-notas" hidden></div></aside>
   <div id="puxador" role="separator" aria-orientation="vertical" aria-label="Ajustar largura das fichas" tabindex="0"></div>
   <section id="quadro" aria-label="Mapa">
-    <div id="palco"><img id="mapa" alt="" draggable="false" hidden><div id="malha"></div><div id="tokens"></div></div>
+    <div id="palco"><img id="mapa" alt="" draggable="false" hidden><div id="malha"></div><div id="objetos"></div><canvas id="nevoa" hidden></canvas><div id="nv-area" hidden></div><div id="tokens"></div></div>
     <div id="convite" hidden></div>
     <div id="aviso-mira" hidden></div>
+    <div id="barra-nevoa" hidden></div>
     <div id="zoom"><button data-do="zoom" data-n="1.25" aria-label="Aproximar">+</button><button data-do="zoom" data-n="0.8" aria-label="Afastar">−</button><button data-do="enquadrar">Ver tudo</button></div>
     <div id="dados" aria-live="polite" hidden></div>
     <div id="acoes"></div>
   </section>
   <aside id="lado" aria-label="Combate e rolagens"><div id="duelo" aria-label="Ataque em preparo" hidden></div><div id="ini"></div><div id="log" aria-live="polite"></div>
+    <div id="dado-gm" hidden></div>
     <form id="fala"><input id="fala-txt" autocomplete="off" maxlength="500" placeholder="Mensagem ou 2d8+3" aria-label="Mensagem ou rolagem"><button class="bt">Enviar</button><label class="ck" id="fala-sec" hidden><input type="checkbox" id="secreto"><span>Rolar em segredo</span></label></form></aside>
   <nav id="pe"><button data-do="painel" data-painel="doca">Fichas</button><button data-do="painel" data-painel="quadro">Mapa</button><button data-do="painel" data-painel="lado">Rolagens</button></nav>
 </div>

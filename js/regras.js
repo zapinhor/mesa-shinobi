@@ -21,6 +21,8 @@ export const COND = {
   atordoado: { n: 'Atordoado', parado: 1 }, indefeso: { n: 'Indefeso', parado: 1, aberto: 1 }, paralisado: { n: 'Paralisado', parado: 1, aberto: 1 },
 };
 export const DEFESAS = { esq: 'Esquivar', cc: 'Bloquear', lm: 'Antecipar', tec: 'Usar técnica' };
+export const CATS = { arma: 'Arma', armadura: 'Proteção', uso: 'Consumível', outro: 'Outro' };
+export const BONUS = { bcc: 'Corporal', bcd: 'Distância', besq: 'Esquiva', blm: 'Ler Mov.', bdur: 'Dureza' };
 export const NIVEIS = [[4, 'Genin'], [8, 'Chuunin'], [10, 'Jounin Especial'], [12, 'Jounin'], [16, 'Jounin Elite'], [20, 'Sannin/Kage']];
 export const nivelPorNC = nc => NIVEIS.filter(n => n[0] <= nc).pop()?.[1] || 'Estudante';
 export const pontosNC = nc => ({
@@ -46,7 +48,11 @@ export const NOVO = {
   ataques: x => ({ id: id(x.id), nome: txt(x.nome, 'Novo ataque', 80), hab: x.hab === 'cd' ? 'cd' : 'cc', base: ['for', 'des', 'esp', 'nenhum'].includes(x.base) ? x.base : 'for', dano: num(x.dano), acerto: num(x.acerto), fixo: num(x.fixo), crit: num(x.crit, 15, 4, 17), cha: num(x.cha, 0, 0), sta: num(x.sta, 0, 0), alcance: txt(x.alcance, '', 40), letal: boo(x.letal, true), area: boo(x.area), tecnica: boo(x.tecnica) }),
   poderes: x => ({ id: id(x.id), nome: txt(x.nome, 'Novo poder', 80), nivel: num(x.nivel, 1), desc: txt(x.desc) }),
   aptidoes: x => ({ id: id(x.id), nome: txt(x.nome, 'Nova aptidão', 80), desc: txt(x.desc) }),
-  itens: x => ({ id: id(x.id), nome: txt(x.nome, 'Novo item', 80), qtd: num(x.qtd, 1), desc: txt(x.desc) }),
+  itens: x => {
+    const i = { ...NOVO.ataques(x), id: id(x.id), nome: txt(x.nome, 'Novo item', 80), qtd: num(x.qtd, 1, 0), desc: txt(x.desc), cat: Object.hasOwn(CATS, x.cat) ? x.cat : 'outro', icone: txt(x.icone, '', 8), img: typeof x.img === 'string' && /^[\w-]{1,40}$/.test(x.img) ? x.img : '', equipado: boo(x.equipado), abs: num(x.abs, 0, 0) };
+    for (const k in BONUS) i[k] = num(x[k]); for (const k in EN) i['r' + k] = num(x['r' + k]);
+    i.absAt = Math.min(num(x.absAt, i.abs, 0), i.abs); if (i.cat !== 'arma' && i.cat !== 'armadura') i.equipado = false; return i;
+  },
   extras: x => ({ id: id(x.id), nome: txt(x.nome, 'Novo campo', 80), valor: txt(x.valor) }),
 };
 export function normalizar(r = {}) {
@@ -56,7 +62,7 @@ export function normalizar(r = {}) {
     id: id(r.id), tipo: r.tipo === 'npc' ? 'npc' : 'pj', dono: typeof r.dono === 'string' ? r.dono : null, nome: txt(r.nome, 'Sem nome', 80),
     img: typeof r.img === 'string' && /^[\w-]{1,40}$/.test(r.img) ? r.img : '', nc: num(r.nc, 4, 1, 60), nivel: txt(r.nivel, 'Genin', 40), cla: txt(r.cla, '', 80), vila: txt(r.vila, '', 80),
     idade: txt(r.idade, '', 20), tendencia: txt(r.tendencia, '', 40), capanga: boo(r.capanga), chefe: boo(r.chefe), acuidade: boo(r.acuidade), perAtr: boo(r.perAtr),
-    dureza: num(r.dureza), absorcao: num(r.absorcao, 0, 0), podeBloquear: boo(r.podeBloquear, true), sangra: num(r.sangra, 0, 0, 50),
+    besta: typeof r.besta === 'string' && /^[\w-]{1,40}$/.test(r.besta) ? r.besta : '', dureza: num(r.dureza), absorcao: num(r.absorcao, 0, 0), podeBloquear: boo(r.podeBloquear, true), sangra: num(r.sangra, 0, 0, 50),
     defesa: ['auto', 'perguntar', 'esq', 'cc', 'lm'].includes(r.defesa) ? r.defesa : r.tipo === 'npc' ? 'auto' : 'perguntar',
     ryos: num(r.ryos, 100, 0, 1e9), notas: txt(r.notas, '', 20000), historia: txt(r.historia, '', 20000), notasMestre: txt(r.notasMestre, '', 20000),
     atr: {}, soc: { car: num(o('soc').car), man: num(o('soc').man) }, hcBase: {}, hcBonus: {}, per: {}, en: {}, cond: {}, desl: num(r.desl),
@@ -74,7 +80,22 @@ export function maxEn(f, k) {
   if (k === 'vit') return 10 + 3 * f.atr.vig + 5 * f.nc;
   return 10 + 3 * (k === 'cha' ? f.atr.esp : f.atr.vig); // stamina é regra da casa
 }
-export const hc = (f, k) => f.atr[{ cc: f.acuidade ? 'des' : 'for', cd: 'des', esq: 'agi', lm: 'per' }[k]] + f.hcBase[k] + f.hcBonus[k];
+const equip = f => f.itens.filter(i => i.equipado);
+const somaItem = (f, k) => equip(f).reduce((s, i) => s + i[k], 0);
+export const dureza = f => Math.max(f.dureza, ...equip(f).map(i => i.bdur)); // dureza não acumula, vale a maior (p. 275)
+export const absorcao = f => f.absorcao + equip(f).reduce((s, i) => s + i.absAt, 0);
+export const comoAtaque = i => ({ ...NOVO.ataques(i), id: 'i_' + i.id });
+/** Ataques da ficha mais as armas equipadas. */
+export const ataquesDe = f => [...f.ataques, ...equip(f).filter(i => i.cat === 'arma').map(comoAtaque)];
+export function resumoItem(i, f) {
+  const r = [], s = n => (n > 0 ? '+' : '−') + Math.abs(n);
+  if (i.cat === 'arma') { const a = comoAtaque(i), jaSoma = i.equipado ? 0 : i['b' + a.hab]; r.push(f ? `Acerto ${s(precAtaque(f, a) + jaSoma)}, dano ${danoBase(f, a)}` : `Dano ${i.dano}${i.base === 'nenhum' ? '' : ` + ½ ${ATR[i.base]}`}`); if (i.acerto && !f) r.push(`acerto ${s(i.acerto)}`); }
+  for (const k in BONUS) if (i[k]) r.push(`${BONUS[k]} ${s(i[k])}`);
+  if (i.abs) r.push(`absorção ${i.absAt}/${i.abs}`);
+  for (const k in EN) if (i['r' + k]) r.push(`${i['r' + k] > 0 ? 'recupera' : 'gasta'} ${Math.abs(i['r' + k])} de ${EN[k]}`);
+  return r.join(', ');
+}
+export const hc = (f, k) => somaItem(f, 'b' + k) + f.atr[{ cc: f.acuidade ? 'des' : 'for', cd: 'des', esq: 'agi', lm: 'per' }[k]] + f.hcBase[k] + f.hcBonus[k];
 export const pericia = (f, k) => (f.perAtr ? f.atr[PER[k][1]] : meio(f.atr[PER[k][1]]) + f.per[k].pts) + f.per[k].bonus;
 export const treinado = (f, k) => f.perAtr || !PER[k][2] || f.per[k].pts > 0;
 export const social = (f, k) => { const [, s, m] = SOC[k]; return f.soc[s] + meio(m === 'arte' ? pericia(f, 'arte') : f.atr[m]); };
@@ -107,7 +128,8 @@ export function precDefesa(f, tipo, a) {
   const k = tipo === 'tec' ? 'lm' : tipo;
   const { pen, bon } = somaCond(f, ['def', a.hab === 'cc' || a.area ? 'defCorpo' : 'defDist']);
   let b = hc(f, k);
-  if (k === 'esq' && f.hcBonus.esq > 0 && Object.keys(f.cond).some(c => COND[c].semBonus || COND[c].preso)) b -= f.hcBonus.esq;
+  const be = f.hcBonus.esq + somaItem(f, 'besq');
+  if (k === 'esq' && be > 0 && Object.keys(f.cond).some(c => COND[c].semBonus || COND[c].preso)) b -= be;
   return b + Math.max(-3, pen) + bon;
 }
 export function defesasValidas(f, a) {
@@ -164,8 +186,8 @@ export function resolver({ f, a, alvo, def, d, mod = 0, modDef = 0, simular = fa
     r.crit = ehCrit(soma);
     r.grau = r.crit ? 4 : Math.min(grau(soma), podeCrit ? 4 : 3);
     r.base = danoBase(f, a);
-    r.dureza = alvo.dureza;
-    r.liquido = Math.max(0, r.base - alvo.dureza);
+    r.dureza = dureza(alvo);
+    r.liquido = Math.max(0, r.base - r.dureza);
     r.dano = r.liquido * r.grau + Math.max(0, a.fixo);
     r.sangra = r.crit && a.letal && r.dano > 0 ? Math.max(1, meio(r.base / 2)) : 0; // 1 nível a cada 4 de dano base
   }

@@ -8,6 +8,7 @@ export function calc(f, c) {
   if (a === 'hc') return R.hc(f, b); if (a === 'per') return R.pericia(f, b); if (a === 'soc') return R.social(f, b);
   if (a === 'max') return R.maxEn(f, b); if (a === 'pts') { const [x, y] = gastos(f, b); return `${x} de ${y}`; }
   if (a === 'desl') return `${R.deslocamento(f)} m`; if (a === 'ini') return `1d8 + ${f.atr.agi + R.pericia(f, 'prontidao')}`; if (a === 'est') return R.estado(f);
+  if (a === 'item') { const i = f.itens.find(x => x.id === b); return i ? R.resumoItem(i, f) : ''; }
   if (a === 'dano') { const t = f.ataques.find(x => x.id === b); return t ? R.danoBase(f, t) + (t.fixo ? ` + ${t.fixo}` : '') : ''; }
   if (a === 'ac') { const t = f.ataques.find(x => x.id === b); return t ? R.precAtaque(f, t) : ''; }
   return '';
@@ -22,6 +23,15 @@ const rola = (tipo, k, nome) => `<button class="rola" data-do="testar" data-tipo
 const tirar = (l, i, n) => `<button class="bt mini fantasma" data-do="tirar" data-lista="${l}" data-id="${i}">Excluir ${n}</button>`;
 const mais = (l, n) => `<button class="bt mini" data-do="add" data-lista="${l}">Adicionar ${n}</button>`;
 
+/** Campos de um item. `p` é o caminho até ele: "itens.<id>." na ficha ou "item." no acervo. */
+export function camposItem(o, p) {
+  const c = R.ler(o, p + 'cat'), n = (k, r) => num(o, p + k, r), bon = Object.entries(R.BONUS).map(([k, r]) => n(k, r)).join('');
+  return `<div class="campos">${tx(o, p + 'nome', 'Nome', 'dois')}${tx(o, p + 'icone', 'Emoji', '', 'maxlength="8"')}${sel(o, p + 'cat', 'Tipo', R.CATS)}${n('qtd', 'Quantidade')}
+  ${c === 'arma' ? `${sel(o, p + 'hab', 'Teste', { cc: 'Corporal', cd: 'À distância' })}${sel(o, p + 'base', 'Dano usa', { for: '½ Força', des: '½ Destreza', esp: '½ Espírito', nenhum: 'Só o valor' })}${n('dano', 'Dano da arma')}${n('acerto', 'Bônus acerto')}${n('fixo', 'Dano fixo')}${n('crit', 'Crítico em')}${n('cha', 'Gasta chakra')}${n('sta', 'Gasta stamina')}${tx(o, p + 'alcance', 'Alcance')}<div class="cks larga">${ck(o, p + 'area', 'Atinge vários alvos')}${ck(o, p + 'tecnica', 'Não dá para bloquear')}${ck(o, p + 'letal', 'Dano letal')}</div>` : ''}
+  ${c === 'arma' || c === 'armadura' ? `<p class="larga nota">Bônus enquanto estiver equipado:</p>${bon}${n('abs', 'Absorção')}` : ''}
+  ${c === 'uso' ? `<p class="larga nota">Ao usar, recupera (negativo gasta):</p>${Object.entries(R.EN).map(([k, r]) => n('r' + k, r)).join('')}` : ''}${ar(o, p + 'desc', 'Detalhes', 2)}</div>`;
+}
+export { tx, num, ck, ar };
 const T = {
   combate: f => `
     <div class="grade4">${Object.keys(R.HC).map(k => `<div class="hc">${rola('hc', k, { cc: 'Corporal', cd: 'Distância', esq: 'Esquiva', lm: 'Ler Mov.' }[k])}${C('hc.' + k, f)}</div>`).join('')}</div>
@@ -33,6 +43,7 @@ const T = {
       ${num(f, `ataques.${a.id}.dano`, 'Arma ou nível')}${num(f, `ataques.${a.id}.acerto`, 'Bônus acerto')}${num(f, `ataques.${a.id}.fixo`, 'Dano fixo')}${num(f, `ataques.${a.id}.crit`, 'Crítico em')}
       ${num(f, `ataques.${a.id}.cha`, 'Chakra')}${num(f, `ataques.${a.id}.sta`, 'Stamina')}${tx(f, `ataques.${a.id}.alcance`, 'Alcance')}
       <div class="cks larga">${ck(f, `ataques.${a.id}.area`, 'Atinge vários alvos')}${ck(f, `ataques.${a.id}.tecnica`, 'É técnica (não dá para bloquear)')}${ck(f, `ataques.${a.id}.letal`, 'Dano letal')}</div>${tirar('ataques', a.id, 'ataque')}</div></details>`).join('') || '<p class="vazio">Nenhum ataque ainda. Adicione um para atacar pelo mapa.</p>'}</div>
+    ${f.itens.filter(i => i.equipado && i.cat === 'arma').map(i => `<div class="item arma-eq"><span class="nm">${esc(i.icone)} <span data-t="itens.${i.id}.nome">${esc(i.nome)}</span></span><span class="res">${C('item.' + i.id, f)}</span><button class="bt atk" data-do="mirar" data-id="i_${i.id}">Atacar</button></div>`).join('')}
     ${mais('ataques', 'ataque')}
     <h4>Defesa</h4>
     <div class="campos">${num(f, 'dureza', 'Dureza de corpo')}${num(f, 'absorcao', 'Absorção')}${num(f, 'sangra', 'Sangramento')}
@@ -56,14 +67,15 @@ const T = {
   jutsus: f => `<p class="linha">Pontos de poder usados: ${C('pts.pod', f)}, contando 3 aptidões grátis.</p><h4>Poderes</h4>
     ${f.poderes.map(x => `<div class="item aberto"><div class="campos">${tx(f, `poderes.${x.id}.nome`, 'Nome', 'dois')}${num(f, `poderes.${x.id}.nivel`, 'Nível')}${ar(f, `poderes.${x.id}.desc`, 'Efeitos', 2)}${tirar('poderes', x.id, 'poder')}</div></div>`).join('')}${mais('poderes', 'poder')}
     <h4>Aptidões</h4>${f.aptidoes.map(x => `<div class="item aberto"><div class="campos">${tx(f, `aptidoes.${x.id}.nome`, 'Nome', 'larga')}${ar(f, `aptidoes.${x.id}.desc`, 'O que faz', 2)}${tirar('aptidoes', x.id, 'aptidão')}</div></div>`).join('')}${mais('aptidoes', 'aptidão')}`,
-  itens: f => `<div class="campos">${num(f, 'ryos', 'Ryos')}</div><h4>Equipamento</h4>${f.itens.map(x => `<div class="item aberto"><div class="campos">${tx(f, `itens.${x.id}.nome`, 'Item', 'dois')}${num(f, `itens.${x.id}.qtd`, 'Quantidade')}${ar(f, `itens.${x.id}.desc`, 'Detalhes', 1)}${tirar('itens', x.id, 'item')}</div></div>`).join('')}${mais('itens', 'item')}
+  itens: f => `<div class="campos">${num(f, 'ryos', 'Ryos')}</div><h4>Equipamento</h4>${f.itens.map(x => `<details class="item it" data-item="${x.id}"><summary><span class="ic" data-ic="${x.id}">${esc(x.icone || '🎒')}</span><span class="nm"><span data-t="itens.${x.id}.nome">${esc(x.nome)}</span>${x.qtd !== 1 ? ` ×${x.qtd}` : ''}</span><span class="res">${C('item.' + x.id, f)}</span>${x.cat === 'arma' || x.cat === 'armadura' ? `<button class="bt mini atk ${x.equipado ? 'forte' : ''}" data-do="equipar" data-id="${x.id}">${x.equipado ? 'Equipado' : 'Equipar'}</button>` : x.cat === 'uso' ? `<button class="bt mini atk" data-do="usar" data-id="${x.id}">Usar</button>` : ''}</summary>
+      ${camposItem(f, `itens.${x.id}.`)}<div class="fila dentro">${x.cat === 'arma' || x.cat === 'armadura' ? num(f, `itens.${x.id}.absAt`, 'Absorção atual') : ''}<button class="bt mini" data-do="fotoItem" data-id="${x.id}">Trocar imagem</button><button class="bt mini" data-do="largar" data-id="${x.id}">Largar no mapa</button>${tirar('itens', x.id, 'item')}</div></details>`).join('') || '<p class="vazio">Inventário vazio. Itens pegos no mapa aparecem aqui.</p>'}${mais('itens', 'item')}
     <h4>Campos extras</h4><p class="nota">Crie qualquer campo que faltar na ficha.</p>${f.extras.map(x => `<div class="item aberto"><div class="campos">${tx(f, `extras.${x.id}.nome`, 'Nome do campo')}${tx(f, `extras.${x.id}.valor`, 'Valor', 'dois')}${tirar('extras', x.id, 'campo')}</div></div>`).join('')}${mais('extras', 'campo')}`,
   notas: (f, gm) => `<div class="campos">${num(f, 'nc', 'NC', 'min="1"')}${tx(f, 'nivel', 'Nível shinobi')}${tx(f, 'idade', 'Idade')}${tx(f, 'cla', 'Clã ou hijutsu')}${tx(f, 'vila', 'Vila')}${tx(f, 'tendencia', 'Tendência')}${num(f, 'desl', 'Bônus desloc.')}
     ${ar(f, 'historia', 'História e personalidade', 5)}${ar(f, 'notas', 'Anotações', 6)}${gm ? ar(f, 'notasMestre', 'Só o mestre vê', 4) : ''}</div>
-    ${gm ? `<div class="cks">${f.tipo === 'npc' ? ck(f, 'capanga', 'Capanga') + ck(f, 'chefe', 'Chefe') : ''}</div><div class="fila"><button class="bt mini" data-do="porNoMapa">Colocar no mapa</button><button class="bt mini" data-do="duplicar">Duplicar como NPC</button>${f.dono ? '<button class="bt mini" data-do="novaSenha">Liberar senha nova</button>' : ''}<button class="bt mini perigo" data-do="apagarFicha">${f.dono ? 'Remover jogador' : 'Excluir NPC'}</button></div>` : ''}`,
+    ${gm ? `<div class="cks">${f.tipo === 'npc' ? ck(f, 'capanga', 'Capanga') + ck(f, 'chefe', 'Chefe') : ''}</div><div class="fila">${f.besta ? '<button class="bt mini forte" data-do="puxar">Puxar para o mapa</button>' : `<button class="bt mini" data-do="porNoMapa">Colocar no mapa</button><button class="bt mini" data-do="duplicar">Duplicar como NPC</button><button class="bt mini" data-do="guardarBesta">Guardar no bestiário</button>`}${f.dono ? '<button class="bt mini" data-do="novaSenha">Liberar senha nova</button>' : ''}<button class="bt mini perigo" data-do="apagarFicha">${f.dono ? 'Remover jogador' : f.besta ? 'Excluir do bestiário' : 'Excluir NPC'}</button></div>` : ''}`,
 };
 export const barra = (k, at, max, txt) => `<div class="barra ${k}" role="img" aria-label="${R.EN[k]} ${txt}"><i style="width:${Math.max(0, Math.min(100, at / Math.max(1, max) * 100))}%"></i><span>${txt}</span></div>`;
 export const energias = f => Object.keys(R.EN).map(k => `<div class="en"><button data-do="energia" data-k="${k}" data-n="-1" aria-label="Tirar 1 de ${R.EN[k]}">−</button><button class="valor" data-do="energiaPedir" data-k="${k}" title="Clique para somar ou tirar um valor">${barra(k, f.en[k].at, R.maxEn(f, k), `${R.EN[k]} ${f.en[k].at}/${R.maxEn(f, k)}`)}</button><button data-do="energia" data-k="${k}" data-n="1" aria-label="Somar 1 de ${R.EN[k]}">+</button></div>`).join('');
 export const corpo = (f, aba, gm) => `<div class="abas" role="tablist">${Object.entries(ABAS).map(([k, n]) => `<button role="tab" aria-selected="${k === aba}" data-do="aba" data-aba="${k}">${n}</button>`).join('')}</div><div class="folha">${T[aba](f, gm)}</div>`;
 /** Muda só quando a estrutura muda; valores são atualizados sem redesenhar, para não roubar o foco. */
-export const estrutura = (f, aba) => aba + Object.keys(R.NOVO).map(k => f[k].map(x => x.id).join()).join('|') + f.perAtr + R.pontosNC(f.nc).limite + f.tipo;
+export const estrutura = (f, aba) => aba + Object.keys(R.NOVO).map(k => f[k].map(x => x.id).join()).join('|') + f.itens.map(i => i.cat + i.equipado + i.icone + i.qtd).join() + f.perAtr + (f.besta ? 1 : 0) + R.pontosNC(f.nc).limite + f.tipo;

@@ -7,12 +7,31 @@ export const imagemValida = (s, max = 6e6) => typeof s === 'string' && s.length 
 const lim = (n, a, b, d = a) => Number.isFinite(+n) ? Math.min(b, Math.max(a, +n)) : d;
 const T = (s, m = 300) => String(s ?? '').slice(0, m);
 
-export const novaCena = (nome = 'Cena 1') => ({ id: uid(), nome, img: '', w: 1980, h: 1210, cel: 110, ox: 0, oy: 0, grade: true, metro: 1 });
+export const novaCena = (nome = 'Cena 1') => ({ id: uid(), nome, img: '', w: 1980, h: 1210, cel: 110, ox: 0, oy: 0, grade: true, metro: 1, fog: null });
 export function novoEstado(codigo, mestre) {
   const c = novaCena();
-  return { v: 1, codigo, nome: `Mesa de ${mestre}`, mestre, cfg: { numeros: true, colado: true, nc: 4 }, cenas: [c], cena: c.id, tokens: [], fichas: {}, jogadores: {}, ini: { ativa: false, ordem: [], vez: 0, rodada: 1 }, log: [], pend: [] };
+  return { v: 1, codigo, nome: `Mesa de ${mestre}`, mestre, cfg: { numeros: true, colado: true, nc: 4 }, cenas: [c], cena: c.id, tokens: [], fichas: {}, jogadores: {}, ini: { ativa: false, ordem: [], vez: 0, rodada: 1 }, log: [], pend: [], objs: [], acervo: [], sets: [], notas: [] };
 }
-const normCena = c => ({ id: /^[\w-]{1,40}$/.test(c?.id) ? c.id : uid(), nome: T(c?.nome || 'Cena', 60), img: /^[\w-]{1,40}$/.test(c?.img) ? c.img : '', w: lim(c?.w, 200, 8000, 1960), h: lim(c?.h, 200, 8000, 1260), cel: lim(c?.cel, 16, 400, 70), ox: lim(c?.ox, -400, 400, 0), oy: lim(c?.oy, -400, 400, 0), grade: c?.grade !== false, metro: lim(c?.metro, .5, 100, 1) });
+const ID = v => typeof v === 'string' && /^[\w-]{1,40}$/.test(v);
+// Névoa: grade própria de '0' (coberto) e '1' (revelado), mais fina que a do mapa.
+export function novaFog(c) { const t = Math.max(c.cel / 2, Math.max(c.w, c.h) / 160), n = Math.ceil(c.w / t), m = Math.ceil(c.h / t); return { on: true, t, n, m, d: '0'.repeat(n * m) }; }
+const normFog = f => f && Number.isInteger(f.n) && Number.isInteger(f.m) && f.n > 0 && f.m > 0 && f.n * f.m <= 30000 && f.t > 0 && typeof f.d === 'string' && f.d.length === f.n * f.m && /^[01]+$/.test(f.d) ? { on: !!f.on, t: +f.t, n: f.n, m: f.m, d: f.d } : null;
+/** Alguma parte desse retângulo (em quadrados do mapa) está revelada? */
+export function revelado(c, x, y, w = 1, h = 1) {
+  const f = c.fog; if (!f?.on) return true;
+  const a = v => v / f.t, x0 = Math.max(0, Math.floor(a(c.ox + (x + .25) * c.cel))), x1 = Math.min(f.n - 1, Math.floor(a(c.ox + (x + w - .25) * c.cel))), y0 = Math.max(0, Math.floor(a(c.oy + (y + .25) * c.cel))), y1 = Math.min(f.m - 1, Math.floor(a(c.oy + (y + h - .25) * c.cel)));
+  for (let j = y0; j <= y1; j++) for (let i = x0; i <= x1; i++) if (f.d[j * f.n + i] === '1') return true;
+  return false;
+}
+/** Prop ou item: tanto no acervo do mestre quanto colocado em uma cena. */
+const normObj = (o, noMapa) => {
+  const r = { id: ID(o?.id) ? o.id : uid(), tipo: o?.tipo === 'item' ? 'item' : 'prop', nome: T(o?.nome ?? 'Objeto', 80), icone: T(o?.icone, 8), img: ID(o?.img) ? o.img : '', w: lim(o?.w, .25, 40, 1), h: lim(o?.h, .25, 40, 1) };
+  if (noMapa) Object.assign(r, { cena: T(o.cena, 40), x: lim(o.x, -50, 500, 0), y: lim(o.y, -50, 500, 0), rot: lim(o.rot, -360, 360, 0), oculto: !!o.oculto, preso: !!o.preso, trancado: !!o.trancado });
+  if (r.tipo === 'item') { r.item = R.NOVO.itens({ ...(o.item || {}), equipado: false }); r.nome = r.item.nome; r.icone = r.item.icone; r.img = r.item.img; }
+  return r;
+};
+const normNota = n => ({ id: ID(n?.id) ? n.id : uid(), titulo: T(n?.titulo ?? 'Nova nota', 120), texto: T(n?.texto, 20000), pub: !!n?.pub });
+const normCena = c => ({ id: /^[\w-]{1,40}$/.test(c?.id) ? c.id : uid(), nome: T(c?.nome || 'Cena', 60), img: /^[\w-]{1,40}$/.test(c?.img) ? c.img : '', w: lim(c?.w, 200, 8000, 1960), h: lim(c?.h, 200, 8000, 1260), cel: lim(c?.cel, 16, 400, 70), ox: lim(c?.ox, -400, 400, 0), oy: lim(c?.oy, -400, 400, 0), grade: c?.grade !== false, metro: lim(c?.metro, .5, 100, 1), fog: normFog(c?.fog) });
 export function lerArquivo(j) {
   if (j?.app !== 'mesa-shinobi' || !j.estado || !Array.isArray(j.estado.cenas)) throw new Error('Este arquivo não é uma mesa salva por este site.');
   const e = j.estado, s = novoEstado(/^[A-Z0-9]{6}$/.test(e.codigo) ? e.codigo : 'AAAAAA', T(e.mestre, 40));
@@ -22,6 +41,9 @@ export function lerArquivo(j) {
   for (const f of Object.values(e.fichas || {})) { const n = R.normalizar(f); s.fichas[n.id] = n; }
   s.tokens = (e.tokens || []).filter(t => s.fichas[t.ficha] && s.cenas.some(c => c.id === t.cena)).map(t => ({ id: T(t.id, 40), cena: t.cena, ficha: t.ficha, x: lim(t.x, -50, 500, 0), y: lim(t.y, -50, 500, 0), tam: lim(t.tam, 1, 8, 1), oculto: !!t.oculto }));
   for (const [k, p] of Object.entries(e.jogadores || {})) if (Object.hasOwn(e.jogadores, k) && k !== '__proto__') s.jogadores[k] = { nome: T(p.nome, 40), hash: T(p.hash, 80), ficha: s.fichas[p.ficha] ? p.ficha : null };
+  s.sets = (e.sets || []).slice(0, 100).filter(x => ID(x?.id)).map(x => ({ id: x.id, nome: T(x.nome, 60) }));
+  s.objs = (e.objs || []).slice(0, 1000).map(o => normObj(o, true)).filter(o => s.cenas.some(c => c.id === o.cena));
+  s.acervo = (e.acervo || []).slice(0, 500).map(o => normObj(o)); s.notas = (e.notas || []).slice(0, 300).map(normNota);
   s.log = (Array.isArray(e.log) ? e.log : []).slice(-200);
   if (e.ini?.ativa) s.ini = { ativa: true, ordem: (e.ini.ordem || []).filter(o => s.tokens.some(t => t.id === o.token)).map(o => ({ token: o.token, valor: +o.valor || 0 })), vez: e.ini.vez | 0, rodada: Math.max(1, e.ini.rodada | 0) };
   const img = {}; for (const [k, v] of Object.entries(j.imagens || {})) if (/^[\w-]{1,40}$/.test(k) && imagemValida(v)) img[k] = v;
@@ -34,9 +56,10 @@ export class Mesa {
   get cena() { return this.S.cenas.find(c => c.id === this.S.cena); }
   pode(q, f) { return !!f && (q.mestre || (q.key && f.dono === q.key)); }
   exportar() { return { app: 'mesa-shinobi', versao: 1, salvoEm: new Date().toISOString(), estado: this.S, imagens: this.usadas() }; }
-  usadas() { const u = {}; for (const i of [...this.S.cenas, ...Object.values(this.S.fichas)].map(x => x.img)) if (i && this.img[i]) u[i] = this.img[i]; return u; }
+  imgs() { const S = this.S, fs = Object.values(S.fichas); return new Set([...S.cenas, ...fs, ...fs.flatMap(f => f.itens), ...S.objs, ...S.acervo].map(x => x.img)); }
+  usadas() { const u = {}; for (const i of this.imgs()) if (i && this.img[i]) u[i] = this.img[i]; return u; }
   guardarImg(data, max) { if (!imagemValida(data, max)) return ''; const i = uid(); this.img[i] = data; return i; }
-  soltarImg(i) { if (i && ![...this.S.cenas, ...Object.values(this.S.fichas)].some(x => x.img === i)) delete this.img[i]; }
+  soltarImg(i) { if (i && !this.imgs().has(i)) delete this.img[i]; }
   registrar(e) { this.S.log.push({ id: uid(), ts: Date.now(), ...e }); if (this.S.log.length > 200) this.S.log.splice(0, this.S.log.length - 200); return this.S.log.at(-1); }
   sis(txt, x = {}) { return this.registrar({ t: 'sis', txt, ...x }); }
 
@@ -60,6 +83,7 @@ export class Mesa {
     let x = xy?.x, y = xy?.y;
     if (x == null) { const npc = S.fichas[fid].tipo === 'npc'; const l = Math.max(1, Math.floor(c.h / c.cel)); let y0 = npc ? 1 : Math.max(0, l - 3); x = y = 0;
       busca: for (let j = 0; j < l; j++) for (let i = 0; i < cols; i++) { const xx = (i * 2 + 1) % cols, yy = (y0 + j * 2) % l; if (!ocup.has(`${xx},${yy}`)) { x = xx; y = yy; break busca; } } }
+    if (S.fichas[fid].besta) return;
     S.tokens.push({ id: uid(), cena: c.id, ficha: fid, x, y, tam: 1, oculto: false });
   }
 
@@ -75,6 +99,7 @@ export class Mesa {
   mexerEnergia(f, k, d) { const e = f.en[k], antes = e.at; e.at = Math.max(k === 'vit' && !f.capanga ? -99 : 0, Math.min(R.maxEn(f, k), e.at + d)); const t = this.tokenDe(f.id); if (t && e.at !== antes) this.fx({ t: 'num', token: t.id, k, n: e.at - antes }, t.oculto); return e.at - antes; }
   ferir(f, dano, sangra, letal = true) {
     const r = { ficha: f.id, abs: 0, vit: 0, sangra: 0 }, antes = R.estado(f);
+    r.itens = []; for (const i of f.itens) if (i.equipado && i.absAt > 0 && dano > 0) { const n = Math.min(i.absAt, dano); i.absAt -= n; dano -= n; r.itens.push([i.id, n]); if (!i.absAt) this.sis(`${i.nome} de ${f.nome} ficou sem absorção.`); }
     r.abs = -Math.min(f.absorcao, dano); f.absorcao += r.abs; dano += r.abs;
     if (dano > 0) { const d = letal ? dano : Math.min(dano, Math.max(0, f.en.vit.at + 10)); r.vit = this.mexerEnergia(f, 'vit', -d); }
     if (sangra && r.vit < 0 && !f.capanga) { f.sangra += sangra; r.sangra = sangra; }
@@ -87,10 +112,11 @@ export class Mesa {
   }
   iniciarAtaque(q, a) {
     const S = this.S, f = S.fichas[a.ficha]; if (!this.pode(q, f)) return false;
-    const at = f.ataques.find(x => x.id === a.ataque); if (!at) return false;
+    const at = R.ataquesDe(f).find(x => x.id === a.ataque); if (!at) return false;
+    if (f.besta) return this.ev.aviso(q, 'Essa criatura está no bestiário. Puxe para o mapa antes de atacar.'), false;
     if (R.parado(f)) return this.ev.aviso(q, `${f.nome} não pode agir agora.`), false;
     const ids = [...new Set(Array.isArray(a.alvos) ? a.alvos : [])].slice(0, at.area ? 40 : 1);
-    const alvos = ids.map(i => S.tokens.find(t => t.id === i && t.cena === S.cena && (q.mestre || !t.oculto))).filter(Boolean);
+    const alvos = ids.map(i => S.tokens.find(t => t.id === i && t.cena === S.cena && this.enxerga(q, t))).filter(Boolean);
     if (!alvos.length) return this.ev.aviso(q, 'Escolha um alvo no mapa.'), false;
     for (const k of ['cha', 'sta']) if (at[k] > f.en[k].at) return this.ev.aviso(q, `${R.EN[k]} insuficiente: precisa de ${at[k]}, tem ${f.en[k].at}.`), false;
     const custo = {}; for (const k of ['cha', 'sta']) if (at[k]) custo[k] = this.mexerEnergia(f, k, -at[k]);
@@ -108,11 +134,11 @@ export class Mesa {
     for (const x of p.alvos) {
       const o = S.fichas[x.ficha]; if (!o) continue;
       const r = R.resolver({ f, a: p.at, alvo: o, def: x.def, d, mod: p.mod, modDef: x.mod, simular: p.simular, colado: p.colado });
-      const antes = o.en.vit.at; let h = {}; if (r.acerto) { h = this.ferir(o, r.dano, r.sangra, p.at.letal); desf.push({ ficha: o.id, vit: h.vit, abs: h.abs, sangra: h.sangra }); }
+      const antes = o.en.vit.at; let h = {}; if (r.acerto) { h = this.ferir(o, r.dano, r.sangra, p.at.letal); desf.push({ ficha: o.id, vit: h.vit, abs: h.abs, itens: h.itens, sangra: h.sangra }); }
       else this.fx({ t: 'num', token: x.token, k: 'erro', n: 0 }, p.sec);
       if (x.custo) desf.push({ ficha: o.id, cha: x.custo });
       if (p.at.hab === 'cc') delete o.cond.fintado;
-      res.push({ alvo: x.nome, ...r, abs: h.abs || 0, estado: h.estado || '', vida: S.cfg.numeros || o.tipo === 'pj' ? [antes, o.en.vit.at, R.maxEn(o, 'vit')] : null });
+      res.push({ alvo: x.nome, ...r, abs: (h.abs || 0) - (h.itens || []).reduce((s, x) => s + x[1], 0), estado: h.estado || '', vida: S.cfg.numeros || o.tipo === 'pj' ? [antes, o.en.vit.at, R.maxEn(o, 'vit')] : null });
     }
     if (!res.length) return;
     const g = res[0];
@@ -121,11 +147,14 @@ export class Mesa {
   }
   sangrar(t) { const f = this.S.fichas[t.ficha]; if (!f?.sangra || R.estado(f) === 'Morto' || f.capanga) return; const h = this.ferir(f, f.sangra * 2, 0); this.sis(`${f.nome} perde ${f.sangra * 2} de Vitalidade por sangramento.${h.estado ? ` ${h.estado}.` : ''}`, { sec: t.oculto }); }
 
+  /** Token visível: o próprio sempre; os outros, só se não estiverem ocultos nem sob a névoa. */
+  enxerga(q, t) { if (q.mestre || this.S.fichas[t.ficha]?.dono === q.key) return true; const c = this.S.cenas.find(c => c.id === t.cena); return !t.oculto && revelado(c, t.x, t.y, t.tam, t.tam); }
+  enxergaObj(q, o) { return q.mestre || !o.oculto && revelado(this.S.cenas.find(c => c.id === o.cena), o.x, o.y, o.w, o.h); }
   /** O que cada pessoa pode ver. Fichas alheias, tokens ocultos e rolagens secretas não saem do navegador do mestre. */
   visao(q) {
     const S = this.S, g = q.mestre, fichas = {};
     for (const f of Object.values(S.fichas)) if (this.pode(q, f)) { fichas[f.id] = g ? f : { ...f, notasMestre: '' }; }
-    const tokens = S.tokens.filter(t => t.cena === S.cena && (g || !t.oculto || S.fichas[t.ficha].dono === q.key)).map(t => {
+    const tokens = S.tokens.filter(t => t.cena === S.cena && this.enxerga(q, t)).map(t => {
       const f = S.fichas[t.ficha], v = g || f.dono === q.key || f.tipo === 'pj' || S.cfg.numeros, en = {};
       for (const k in R.EN) { const m = R.maxEn(f, k), at = f.en[k].at; en[k] = v ? [at, m] : [Math.max(0, Math.ceil(at / Math.max(1, m) * 20) * 5), 100]; }
       return { id: t.id, ficha: this.pode(q, f) ? f.id : '', x: t.x, y: t.y, tam: t.tam, oculto: t.oculto, nome: f.nome, img: f.img, tipo: f.tipo, capanga: f.capanga, chefe: f.chefe, en, num: v, cond: Object.keys(f.cond), sangra: f.sangra, est: R.estado(f) };
@@ -133,7 +162,9 @@ export class Mesa {
     const vis = new Set(tokens.map(t => t.id));
     const meus = x => g || S.fichas[x.ficha]?.dono === q.key;
     return {
-      nome: S.nome, codigo: S.codigo, cfg: S.cfg, cena: this.cena, cenas: g ? S.cenas : [], fichas, tokens,
+      nome: S.nome, codigo: S.codigo, cfg: S.cfg, cena: this.cena, cenas: g ? S.cenas.map(c => ({ id: c.id, nome: c.nome })) : [],
+      objs: S.objs.filter(o => o.cena === S.cena && this.enxergaObj(q, o)).map(o => g || !o.trancado || !o.item ? o : { ...o, item: null }),
+      notas: g ? S.notas : S.notas.filter(n => n.pub), ...(g ? { acervo: S.acervo, sets: S.sets } : {}), fichas, tokens,
       jogadores: Object.entries(S.jogadores).map(([k, p]) => ({ key: k, nome: p.nome, ficha: g ? p.ficha : null, on: this.online.has(k) })),
       ini: { ...S.ini, ordem: S.ini.ordem.filter(o => vis.has(o.token)), daVez: vis.has(S.ini.ordem[S.ini.vez]?.token) ? S.ini.ordem[S.ini.vez].token : '' },
       log: S.log.filter(e => g || !e.sec || (e.de && e.de === q.key)).slice(-80).map(({ desf, ...e }) => g && desf ? { ...e, desfaz: true } : e),
@@ -142,16 +173,22 @@ export class Mesa {
   }
 }
 
+function editarObj(m, l, a, noMapa) {
+  const o = l.find(x => x.id === a.id), p = T(a.p, 60), v = a.v; if (!o || !['string', 'number', 'boolean'].includes(typeof v) || ['id', 'tipo', 'cena', 'img', 'item.id', 'item.img'].includes(p)) return false;
+  if (!R.gravar(o, p, v)) return false; if (p === 'item.abs') o.item.absAt = Number(v) || 0;
+  Object.assign(o, normObj(o, noMapa));
+}
 const editar = fn => (m, q, a) => { const f = m.S.fichas[a.ficha]; return m.pode(q, f) ? fn(m, f, a, q) : false; };
 const foraDeJogo = (m, tid) => { const t = m.S.tokens.find(x => x.id === tid), e = t && R.estado(m.S.fichas[t.ficha]); return e === 'Derrotado' || e === 'Morto'; };
-const SO_MESTRE = new Set(['tipo', 'dono', 'id', 'img', 'capanga', 'chefe', 'notasMestre']);
+const SO_MESTRE = new Set(['besta', 'tipo', 'dono', 'id', 'img', 'capanga', 'chefe', 'notasMestre']);
 const ACOES = {
   set: [0, editar((m, f, a, q) => {
     const p = T(a.p, 120), v = a.v; if (!['string', 'number', 'boolean'].includes(typeof v)) return false;
     if (['id', 'dono', 'tipo', 'img'].includes(p) || (!q.mestre && SO_MESTRE.has(p))) return false;
     const cheio = {}; for (const k in R.EN) cheio[k] = f.en[k].at >= R.maxEn(f, k);
     if (/^cond\.\w+$/.test(p)) { const c = p.slice(5); if (!Object.hasOwn(R.COND, c)) return false; if (v) f.cond[c] = true; else delete f.cond[c]; return; }
-    const antes = f.en.vit.at; if (!R.gravar(f, p, v)) return false;
+    const antes = f.en.vit.at, intacta = f.itens.filter(i => i.absAt >= i.abs).map(i => i.id); if (!R.gravar(f, p, v)) return false;
+    if (/\.abs$/.test(p)) for (const i of f.itens) if (intacta.includes(i.id)) i.absAt = Math.max(0, Number(i.abs) || 0);
     const n = R.normalizar(f); for (const k in R.EN) if (cheio[k] && p !== `en.${k}.at`) n.en[k].at = R.maxEn(n, k);
     m.S.fichas[f.id] = n; const t = m.tokenDe(f.id); if (t && p === 'en.vit.at' && n.en.vit.at !== antes) m.fx({ t: 'num', token: t.id, k: 'vit', n: n.en.vit.at - antes }, t.oculto);
   })],
@@ -184,7 +221,7 @@ const ACOES = {
     if (!ex) { m.registrar({ t: 'fala', quem: m.nomeDe(q), txt: s, sec, de: q.key }); return; }
     const d = []; let total = 0, fc = 8; for (const p of ex) if (p.fc) { fc = p.fc; for (let i = 0; i < p.q; i++) { const r = rolar(p.fc); d.push(r); total += p.sinal * r; } } else total += p.sinal * p.n;
     m.registrar({ t: 'livre', quem: m.nomeDe(q), exp: s.replace(/^\/r(oll)?\s*/i, ''), d, total, sec, de: q.key });
-    m.fx({ t: 'dados', quem: m.nomeDe(q), titulo: 'Rolagem livre', d, faces: fc, total, ok: null, txt: '' }, sec, q.key);
+    m.fx({ t: 'dados', quem: m.nomeDe(q), titulo: ex.length === 1 && ex[0].fc ? (ex[0].q > 1 ? ex[0].q : '') + 'd' + ex[0].fc : 'Rolagem livre', sec, d, faces: fc, total, ok: null, txt: '' }, sec, q.key);
   }],
   atacar: [0, (m, q, a) => m.iniciarAtaque(q, a)],
   defender: [0, (m, q, a) => {
@@ -197,19 +234,87 @@ const ACOES = {
   cancelar: [1, (m, q, a) => { const p = m.S.pend.find(x => x.id === a.id); if (!p) return false; m.S.pend = m.S.pend.filter(x => x !== p); const f = m.S.fichas[p.ficha]; if (f) for (const k in p.custo) m.mexerEnergia(f, k, -p.custo[k]); for (const x of p.alvos) if (x.custo && m.S.fichas[x.ficha]) m.mexerEnergia(m.S.fichas[x.ficha], 'cha', -x.custo); }],
   desfazer: [1, (m, q, a) => {
     const e = m.S.log.find(x => x.id === a.id); if (!e?.desf) return false;
-    for (const d of e.desf) { const f = m.S.fichas[d.ficha]; if (!f) continue; for (const k in R.EN) if (d[k]) m.mexerEnergia(f, k, -d[k]); if (d.abs) f.absorcao -= d.abs; if (d.sangra) f.sangra = Math.max(0, f.sangra - d.sangra); }
+    for (const d of e.desf) { const f = m.S.fichas[d.ficha]; if (!f) continue; for (const k in R.EN) if (d[k]) m.mexerEnergia(f, k, -d[k]); if (d.abs) f.absorcao -= d.abs; for (const [i, n] of d.itens || []) { const x = f.itens.find(x => x.id === i); if (x) x.absAt = Math.min(x.abs, x.absAt + n); } if (d.sangra) f.sangra = Math.max(0, f.sangra - d.sangra); }
     delete e.desf; e.desfeito = true;
   }],
   npc: [1, (m, q, a) => {
     const n = lim(a.qtd, 1, 12, 1) | 0; let ult;
-    for (let i = 0; i < n; i++) { const f = a.branco ? R.normalizar({ tipo: 'npc', nome: a.nome || 'Novo NPC', nc: a.nc, nivel: R.nivelPorNC(a.nc), perAtr: true }) : gerarNPC({ nc: a.nc, estilo: a.estilo, papel: a.papel, nome: a.nome ? n > 1 ? `${T(a.nome, 60)} ${i + 1}` : T(a.nome, 60) : a.papel === 'capanga' && n > 1 ? `Capanga ${i + 1}` : '' }); m.S.fichas[f.id] = f; ult = f; if (a.mapa) { m.colocar(f.id); if (a.oculto) m.tokenDe(f.id).oculto = true; } }
+    for (let i = 0; i < n; i++) { const f = a.branco ? R.normalizar({ tipo: 'npc', nome: a.nome || 'Novo NPC', nc: a.nc, nivel: R.nivelPorNC(a.nc), perAtr: true }) : gerarNPC({ nc: a.nc, estilo: a.estilo, papel: a.papel, nome: a.nome ? n > 1 ? `${T(a.nome, 60)} ${i + 1}` : T(a.nome, 60) : a.papel === 'capanga' && n > 1 ? `Capanga ${i + 1}` : '' }); if (m.S.sets.some(s => s.id === a.besta) || a.besta === 'geral') f.besta = a.besta; m.S.fichas[f.id] = f; ult = f; if (a.mapa && !f.besta) { m.colocar(f.id); if (a.oculto) m.tokenDe(f.id).oculto = true; } }
     m.ev.criada?.(ult.id);
   }],
-  duplicar: [1, editar((m, f) => { const n = R.normalizar({ ...structuredClone(f), id: undefined, dono: null, tipo: 'npc' }); n.nome = `${f.nome} (cópia)`; m.S.fichas[n.id] = n; const t = m.tokenDe(f.id); if (t) { m.colocar(n.id); m.tokenDe(n.id).tam = t.tam; m.tokenDe(n.id).oculto = t.oculto; } m.ev.criada?.(n.id); })],
+  duplicar: [1, editar((m, f) => { const n = R.normalizar({ ...structuredClone(f), id: undefined, dono: null, tipo: 'npc', besta: '' }); n.nome = `${f.nome} (cópia)`; m.S.fichas[n.id] = n; const t = m.tokenDe(f.id); if (t) { m.colocar(n.id); m.tokenDe(n.id).tam = t.tam; m.tokenDe(n.id).oculto = t.oculto; } m.ev.criada?.(n.id); })],
   apagarFicha: [1, editar((m, f) => {
     delete m.S.fichas[f.id]; m.S.tokens = m.S.tokens.filter(t => t.ficha !== f.id); m.limparIni(); m.S.pend = m.S.pend.filter(p => p.ficha !== f.id && !p.alvos.some(x => x.ficha === f.id)); m.soltarImg(f.img);
     if (f.dono) { delete m.S.jogadores[f.dono]; m.ev.expulsar?.(f.dono); }
   })],
+  // ---------- névoa ----------
+  fog: [1, (m, q, a) => {
+    const c = m.cena; if (a.op === 'on') { if (a.v && !c.fog) c.fog = novaFog(c); else if (c.fog) c.fog.on = !!a.v; return; }
+    const f = c.fog; if (!f) return false; const v = a.v ? '1' : '0';
+    if (a.op === 'tudo') { f.d = v.repeat(f.n * f.m); return; }
+    const d = f.d.split('');
+    if (a.op === 'pintar' && Array.isArray(a.cels)) for (const i of a.cels) if (Number.isInteger(i) && i >= 0 && i < d.length) d[i] = v;
+    if (a.op === 'area') for (let j = Math.max(0, a.y0 | 0); j <= Math.min(f.m - 1, a.y1 | 0); j++) for (let i = Math.max(0, a.x0 | 0); i <= Math.min(f.n - 1, a.x1 | 0); i++) d[j * f.n + i] = v;
+    const s = d.join(''); if (s === f.d) return false; f.d = s;
+  }],
+  // ---------- acervo e objetos no mapa ----------
+  acNovo: [1, (m, q, a) => { const o = normObj({ ...(a.de || {}), id: undefined, tipo: a.tipo, nome: T(a.nome || (a.tipo === 'item' ? 'Novo item' : 'Novo prop'), 80), icone: a.icone, item: { nome: T(a.nome || 'Novo item', 80), icone: a.icone || '🎒', cat: a.cat || 'arma', ...(a.de?.item || {}) } }); m.S.acervo.push(o); m.ev.acervo?.(o.id); }],
+  acSet: [1, (m, q, a) => editarObj(m, m.S.acervo, a, false)],
+  objSet: [1, (m, q, a) => editarObj(m, m.S.objs, a, true)],
+  acTirar: [1, (m, q, a) => { const o = m.S.acervo.find(x => x.id === a.id); if (!o) return false; m.S.acervo = m.S.acervo.filter(x => x !== o); m.soltarImg(o.img); }],
+  objPor: [1, (m, q, a) => {
+    const o = m.S.acervo.find(x => x.id === a.id); if (!o || m.S.objs.length >= 1000) return false; const c = m.cena;
+    let x = lim(a.x, 0, 500), y = lim(a.y, 0, 500);
+    if (a.x == null) { // sem lugar escolhido: o quadrado livre mais perto do centro
+      const L = Math.max(1, Math.floor(c.w / c.cel)), A = Math.max(1, Math.floor(c.h / c.cel)), cx = L >> 1, cy = A >> 1, cheio = [...m.S.tokens, ...m.S.objs].filter(t => t.cena === c.id); let md = 1e9; x = cx; y = cy;
+      for (let j = 0; j < A; j++) for (let i = 0; i < L; i++) { const d = Math.hypot(i - cx, j - cy); if (d < md && !cheio.some(t => Math.abs(t.x - i) < 1 && t.y - j < 1 && j - t.y < 2)) { md = d; x = i; y = j; } }
+    }
+    const n = normObj({ ...structuredClone(o), id: undefined, cena: c.id, x, y, oculto: a.oculto, trancado: a.trancado }, true);
+    if (n.item) n.item.id = uid(); m.S.objs.push(n); m.ev.objeto?.(n.id);
+  }],
+  objMover: [1, (m, q, a) => { const o = m.S.objs.find(x => x.id === a.id); if (!o) return false; o.x = lim(a.x, -20, 500, o.x); o.y = lim(a.y, -20, 500, o.y); }],
+  objTirar: [1, (m, q, a) => { const o = m.S.objs.find(x => x.id === a.id); if (!o) return false; m.S.objs = m.S.objs.filter(x => x !== o); m.soltarImg(o.img); }],
+  objGuardar: [1, (m, q, a) => { const o = m.S.objs.find(x => x.id === a.id); if (!o) return false; const n = normObj({ ...structuredClone(o), id: undefined }); m.S.acervo.push(n); m.ev.aviso(q, `${n.nome} foi para o acervo.`); }],
+  fotoDe: [0, (m, q, a) => {
+    let o; if (a.onde === 'item') { const f = m.S.fichas[a.ficha]; if (!m.pode(q, f)) return false; o = f.itens.find(i => i.id === a.id); } else if (q.mestre) o = (a.onde === 'obj' ? m.S.objs : m.S.acervo).find(x => x.id === a.id);
+    if (!o) return false; const i = m.guardarImg(a.data, q.mestre ? 6e6 : 1.5e6); if (!i) return m.ev.aviso(q, 'Não consegui usar essa imagem.'), false;
+    const v = o.img; o.img = i; if (o.item) o.item.img = i; if (o.tipo === 'prop' && a.prop > 0) o.h = Math.max(.25, Math.min(40, Math.round(o.w * a.prop * 4) / 4)); m.soltarImg(v);
+  }],
+  pegar: [0, (m, q, a) => {
+    const f = m.S.fichas[a.ficha], o = m.S.objs.find(x => x.id === a.id && x.cena === m.S.cena); if (!m.pode(q, f) || f.besta || !o?.item || !m.enxergaObj(q, o)) return false;
+    if (o.trancado && !q.mestre) return m.ev.aviso(q, `${o.nome} está trancado.`), false; if (!q.mestre && R.parado(f)) return m.ev.aviso(q, `${f.nome} não pode agir agora.`), false;
+    const igual = f.itens.find(i => i.nome === o.item.nome && i.cat === o.item.cat && ['uso', 'outro'].includes(i.cat)); if (!igual && f.itens.length >= 80) return m.ev.aviso(q, 'O inventário está cheio.'), false;
+    m.S.objs = m.S.objs.filter(x => x !== o); if (igual) igual.qtd += o.item.qtd; else f.itens.push({ ...o.item, id: uid(), equipado: false }); m.sis(`${f.nome} pegou ${o.nome}${o.item.qtd > 1 ? ` (${o.item.qtd})` : ''}.`);
+  }],
+  largar: [0, editar((m, f, a, q) => {
+    const i = f.itens.find(x => x.id === a.id), t = m.tokenDe(f.id); if (!i || m.S.objs.length >= 1000) return false; if (!t) return m.ev.aviso(q, `${f.nome} não está no mapa.`), false;
+    f.itens = f.itens.filter(x => x !== i); m.S.objs.push(normObj({ tipo: 'item', item: i, cena: m.S.cena, x: Math.round(t.x), y: Math.round(t.y) + t.tam }, true)); m.sis(`${f.nome} largou ${i.nome}.`, { sec: t.oculto });
+  })],
+  usar: [0, editar((m, f, a, q) => {
+    const i = f.itens.find(x => x.id === a.id); if (!i || i.cat !== 'uso' || i.qtd < 1) return false; if (['Morto', 'Derrotado'].includes(R.estado(f))) return m.ev.aviso(q, `${f.nome} não pode usar itens agora.`), false;
+    const r = []; for (const k in R.EN) if (i['r' + k]) { const n = m.mexerEnergia(f, k, i['r' + k]); r.push(`${n < 0 ? '−' : '+'}${Math.abs(n)} de ${R.EN[k]}`); }
+    if (--i.qtd <= 0) f.itens = f.itens.filter(x => x !== i); m.sis(`${f.nome} usou ${i.nome}${r.length ? `: ${r.join(', ')}` : ''}.`, { sec: !!m.tokenDe(f.id)?.oculto });
+  })],
+  // ---------- bestiário ----------
+  setNovo: [1, (m, q, a) => { const s = { id: uid(), nome: T(a.nome || 'Novo set', 60) }; m.S.sets.push(s); m.ev.set?.(s.id); }],
+  setNome: [1, (m, q, a) => { const s = m.S.sets.find(x => x.id === a.id); if (!s) return false; s.nome = T(a.nome, 60) || s.nome; }],
+  setTirar: [1, (m, q, a) => { m.S.sets = m.S.sets.filter(s => s.id !== a.id); for (const f of Object.values(m.S.fichas)) if (f.besta === a.id) f.besta = 'geral'; }],
+  guardarBesta: [1, editar((m, f, a) => {
+    const b = m.S.sets.some(s => s.id === a.set) ? a.set : 'geral'; if (f.besta) { f.besta = b; return; }
+    const n = R.normalizar({ ...structuredClone(f), id: undefined, dono: null, tipo: 'npc', besta: b, cond: {}, sangra: 0 }); for (const k in R.EN) n.en[k].at = R.maxEn(n, k); for (const i of n.itens) i.absAt = i.abs; m.S.fichas[n.id] = n; m.ev.aviso({ mestre: true }, `${f.nome} foi para o bestiário.`);
+  })],
+  puxar: [1, (m, q, a) => {
+    const l = a.set ? Object.values(m.S.fichas).filter(f => f.besta === a.set) : [m.S.fichas[a.ficha]].filter(f => f?.besta), n = a.set ? 1 : lim(a.qtd, 1, 12, 1) | 0; if (!l.length) return false; let ult, k = 0;
+    for (const f of l) for (let i = 0; i < n; i++) {
+      const c = R.normalizar({ ...structuredClone(f), id: undefined, besta: '' }), nomes = new Set(Object.values(m.S.fichas).filter(x => !x.besta).map(x => x.nome)); let j = 1; while (nomes.has(c.nome)) c.nome = `${f.nome} ${++j}`;
+      m.S.fichas[c.id] = c; m.colocar(c.id, a.x != null ? { x: lim(a.x, 0, 500, 0) + k % 4, y: lim(a.y, 0, 500, 0) + (k >> 2) } : null); if (a.oculto) m.tokenDe(c.id).oculto = true; ult = c; k++;
+    }
+    m.ev.criada?.(ult.id);
+  }],
+  // ---------- notas ----------
+  notaNova: [1, (m, q, a) => { if (m.S.notas.length >= 300) return false; m.S.notas.unshift(normNota({})); m.ev.nota?.(m.S.notas[0].id); }],
+  notaSet: [1, (m, q, a) => { const n = m.S.notas.find(x => x.id === a.id); if (!n || !['titulo', 'texto', 'pub'].includes(a.p)) return false; n[a.p] = a.v; Object.assign(n, normNota(n)); }],
+  notaTirar: [1, (m, q, a) => { m.S.notas = m.S.notas.filter(n => n.id !== a.id); }],
   novaSenha: [1, (m, q, a) => { const p = Object.hasOwn(m.S.jogadores, a.key) && m.S.jogadores[a.key]; if (!p) return false; p.hash = ''; m.ev.aviso(q, `${p.nome} pode entrar com uma senha nova.`); }],
   porNoMapa: [1, editar((m, f) => m.colocar(f.id))],
   token: [1, (m, q, a) => { const t = m.S.tokens.find(x => x.id === a.id); if (!t) return false; if (a.tam) t.tam = lim(a.tam, 1, 8, 1); if (typeof a.oculto === 'boolean') t.oculto = a.oculto; }],
@@ -217,8 +322,8 @@ const ACOES = {
   cenaNova: [1, (m) => { const c = novaCena(`Cena ${m.S.cenas.length + 1}`); m.S.cenas.push(c); ACOES.cenaIr[1](m, null, { id: c.id }); }],
   cenaIr: [1, (m, q, a) => { if (!m.S.cenas.some(c => c.id === a.id)) return false; m.S.cena = a.id; m.S.ini = { ativa: false, ordem: [], vez: 0, rodada: 1 }; m.S.pend = []; for (const p of Object.values(m.S.jogadores)) if (p.ficha) m.colocar(p.ficha); }],
   cenaSet: [1, (m, q, a) => { const c = m.cena; for (const k of ['nome', 'cel', 'ox', 'oy', 'grade', 'metro']) if (a[k] !== undefined) c[k] = a[k]; Object.assign(c, normCena(c)); }],
-  cenaApagar: [1, (m, q, a) => { if (m.S.cenas.length < 2) return m.ev.aviso(q, 'A mesa precisa de pelo menos uma cena.'), false; const c = m.S.cenas.find(x => x.id === a.id); if (!c) return false; m.S.cenas = m.S.cenas.filter(x => x !== c); m.S.tokens = m.S.tokens.filter(t => t.cena !== c.id); m.soltarImg(c.img); if (m.S.cena === c.id) ACOES.cenaIr[1](m, q, { id: m.S.cenas[0].id }); }],
-  mapa: [1, (m, q, a) => { const i = m.guardarImg(a.data); if (!i) return m.ev.aviso(q, 'Não consegui usar essa imagem.'), false; const c = m.cena, v = c.img; c.img = i; c.w = lim(a.w, 200, 8000, c.w); c.h = lim(a.h, 200, 8000, c.h); c.cel = Math.max(24, Math.round(Math.max(c.w, c.h) / 18)); c.ox = c.oy = 0; m.soltarImg(v); const mx = c.w / c.cel - 1, my = c.h / c.cel - 1; for (const t of m.S.tokens) if (t.cena === c.id) { t.x = Math.max(0, Math.min(t.x, Math.floor(mx))); t.y = Math.max(0, Math.min(t.y, Math.floor(my))); } }],
+  cenaApagar: [1, (m, q, a) => { if (m.S.cenas.length < 2) return m.ev.aviso(q, 'A mesa precisa de pelo menos uma cena.'), false; const c = m.S.cenas.find(x => x.id === a.id); if (!c) return false; m.S.cenas = m.S.cenas.filter(x => x !== c); m.S.tokens = m.S.tokens.filter(t => t.cena !== c.id); m.S.objs = m.S.objs.filter(o => o.cena !== c.id); m.soltarImg(c.img); if (m.S.cena === c.id) ACOES.cenaIr[1](m, q, { id: m.S.cenas[0].id }); }],
+  mapa: [1, (m, q, a) => { const i = m.guardarImg(a.data); if (!i) return m.ev.aviso(q, 'Não consegui usar essa imagem.'), false; const c = m.cena, v = c.img; c.img = i; c.w = lim(a.w, 200, 8000, c.w); c.h = lim(a.h, 200, 8000, c.h); c.cel = Math.max(24, Math.round(Math.max(c.w, c.h) / 18)); c.ox = c.oy = 0; if (c.fog) c.fog = { ...novaFog(c), on: c.fog.on }; m.soltarImg(v); const mx = c.w / c.cel - 1, my = c.h / c.cel - 1; for (const t of m.S.tokens) if (t.cena === c.id) { t.x = Math.max(0, Math.min(t.x, Math.floor(mx))); t.y = Math.max(0, Math.min(t.y, Math.floor(my))); } }],
   cfg: [1, (m, q, a) => { if (typeof a.numeros === 'boolean') m.S.cfg.numeros = a.numeros; if (typeof a.colado === 'boolean') m.S.cfg.colado = a.colado; if (a.nc) m.S.cfg.nc = lim(a.nc, 1, 60, 4) | 0; if (typeof a.nome === 'string') m.S.nome = T(a.nome, 80) || m.S.nome; }],
   iniRolar: [1, (m) => {
     const o = m.S.tokens.filter(t => t.cena === m.S.cena && !foraDeJogo(m, t.id)).map(t => { const f = m.S.fichas[t.ficha], d = rolar(8); return { token: t.id, d, p: f.atr.agi + R.pericia(f, 'prontidao'), r: rolar(1000) }; }).map(x => ({ ...x, valor: x.d + x.p })).sort((a, b) => b.valor - a.valor || b.p - a.p || b.r - a.r);

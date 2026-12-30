@@ -63,3 +63,28 @@ test('mostra quanto precisava e aceita defesa escolhida pelo mestre', () => {
   const m = mesa(), a = m.S.jogadores.ana.ficha, b = m.S.jogadores.bia.ficha, q = m.S.fichas[a].ataques[1].id, al = [m.tokenDe(b).id];
   m.acao({ key: 'ana' }, { t: 'atacar', ficha: a, ataque: q, alvos: al, def: 'esq' }); assert.equal(m.S.pend.length, 1); m.S.pend = [];
   m.acao(G, { t: 'atacar', ficha: a, ataque: q, alvos: al, def: 'esq' }); assert.equal(m.S.pend.length, 0); const e = m.S.log.at(-1).res[0]; assert.equal(e.precisa, 12); assert.equal(e.vida[0] - e.vida[1], e.acerto ? e.dano : 0); });
+
+test('item equipado soma ataque, defesa, dureza e absorção; desfazer devolve', () => {
+  const m = mesa(), id = m.S.jogadores.ana.ficha, f = () => m.S.fichas[id], base = R.hc(f(), 'esq');
+  m.acao(G, { t: 'acNovo', tipo: 'item', nome: 'Espada', cat: 'arma', de: { item: { dano: 3, base: 'for', acerto: 1 } } }); m.acao(G, { t: 'acNovo', tipo: 'item', nome: 'Colete', cat: 'armadura', de: { item: { besq: 1, bdur: 2, abs: 10 } } });
+  for (const o of m.S.acervo) m.acao(G, { t: 'objPor', id: o.id, trancado: true, x: 3, y: 3 }); const [e, c] = m.S.objs;
+  assert.equal(m.visao({ key: 'ana' }).objs[0].item, null); m.acao({ key: 'ana' }, { t: 'pegar', id: e.id, ficha: id }); assert.equal(f().itens.length, 0); assert.match(m.ev.avisos.at(-1), /trancado/);
+  for (const o of [e, c]) m.acao(G, { t: 'objSet', id: o.id, p: 'trancado', v: false }); m.acao({ key: 'ana' }, { t: 'pegar', id: e.id, ficha: m.S.jogadores.bia.ficha }); assert.equal(m.S.objs.length, 2);
+  for (const o of [e, c]) m.acao({ key: 'ana' }, { t: 'pegar', id: o.id, ficha: id }); m.acao({ key: 'bia' }, { t: 'pegar', id: e.id, ficha: m.S.jogadores.bia.ficha }); assert.equal(m.S.objs.length, 0); assert.equal(f().itens.length, 2);
+  for (const i of f().itens.map(i => i.id)) m.acao({ key: 'ana' }, { t: 'set', ficha: id, p: `itens.${i}.equipado`, v: true });
+  assert.equal(R.hc(f(), 'esq'), base + 1); assert.equal(R.dureza(f()), 2); assert.equal(R.absorcao(f()), 10); assert.ok(R.ataquesDe(f()).some(a => a.nome === 'Espada' && R.danoBase(f(), a) === 3));
+  const h = m.ferir(f(), 14, 0); assert.equal(h.vit, -4); assert.equal(R.absorcao(f()), 0); m.S.log.push({ id: 'z', desf: [h] }); m.acao(G, { t: 'desfazer', id: 'z' }); assert.equal(R.absorcao(f()), 10); assert.equal(f().en.vit.at, f().en.vit.max);
+  m.acao({ key: 'ana' }, { t: 'largar', ficha: id, id: f().itens[0].id }); assert.equal(m.S.objs.length, 1); assert.equal(f().itens.length, 1); });
+test('consumível cura e acaba', () => { const m = mesa(), f = m.S.fichas[m.S.jogadores.ana.ficha]; f.en.vit.at = 5; f.itens = [R.NOVO.itens({ id: 'p', cat: 'uso', qtd: 1, rvit: 10 })]; m.acao({ key: 'ana' }, { t: 'usar', ficha: f.id, id: 'p' }); assert.equal(f.en.vit.at, 15); assert.equal(f.itens.length, 0); });
+test('névoa esconde do jogador e só o mestre mexe', () => {
+  const m = mesa(); m.acao(G, { t: 'npc', nc: 4, mapa: true }); m.acao(G, { t: 'acNovo', tipo: 'prop', nome: 'Porta' }); m.acao(G, { t: 'objPor', id: m.S.acervo[0].id, x: 5, y: 5 }); const v = () => m.visao({ key: 'ana' }); assert.equal(v().tokens.length, 3); assert.equal(v().objs.length, 1);
+  m.acao({ key: 'ana' }, { t: 'fog', op: 'on', v: true }); assert.equal(m.cena.fog, null); m.acao(G, { t: 'fog', op: 'on', v: true }); assert.equal(v().tokens.length, 1); assert.equal(v().objs.length, 0); assert.equal(m.visao(G).tokens.length, 3);
+  const f = m.cena.fog, k = f.t; m.acao(G, { t: 'fog', op: 'area', v: 1, x0: 5 * m.cena.cel / k, y0: 5 * m.cena.cel / k, x1: 6 * m.cena.cel / k, y1: 6 * m.cena.cel / k }); assert.equal(v().objs.length, 1); assert.equal(v().tokens.length, 1);
+  const n = m.S.tokens.find(t => m.S.fichas[t.ficha].tipo === 'npc'); m.acao({ key: 'ana' }, { t: 'atacar', ficha: m.S.jogadores.ana.ficha, ataque: m.S.fichas[m.S.jogadores.ana.ficha].ataques[0].id, alvos: [n.id] }); assert.match(m.ev.avisos.at(-1), /alvo/);
+  m.acao(G, { t: 'fog', op: 'tudo', v: 1 }); assert.equal(v().tokens.length, 3); });
+test('bestiário: sets, puxar cópias, notas e ida e volta no arquivo', () => {
+  const m = mesa(); m.acao(G, { t: 'setNovo', nome: 'Labirinto' }); const s = m.S.sets[0].id; m.acao(G, { t: 'npc', nc: 6, nome: 'Guardião', besta: s, mapa: true }); assert.equal(m.S.tokens.length, 2); const b = Object.values(m.S.fichas).find(f => f.besta);
+  m.acao(G, { t: 'puxar', ficha: b.id, qtd: 2, x: 4, y: 4 }); m.acao(G, { t: 'puxar', set: s }); assert.equal(m.S.tokens.length, 5); assert.deepEqual(Object.values(m.S.fichas).filter(f => f.tipo === 'npc' && !f.besta).map(f => f.nome), ['Guardião', 'Guardião 2', 'Guardião 3']);
+  m.acao(G, { t: 'notaNova' }); m.acao(G, { t: 'notaSet', id: m.S.notas[0].id, p: 'texto', v: 'segredo' }); assert.equal(m.visao({ key: 'ana' }).notas.length, 0); m.acao(G, { t: 'notaSet', id: m.S.notas[0].id, p: 'pub', v: true }); assert.equal(m.visao({ key: 'ana' }).notas.length, 1);
+  m.acao(G, { t: 'fog', op: 'on', v: true }); m.acao(G, { t: 'acNovo', tipo: 'item', nome: 'X' }); m.acao(G, { t: 'objPor', id: m.S.acervo[0].id }); assert.ok(!JSON.stringify(m.visao({ key: 'ana' })).includes('Guardião'));
+  const r = lerArquivo(JSON.parse(JSON.stringify(m.exportar()))); assert.deepEqual(r.estado, { ...m.S, pend: [] }); m.acao(G, { t: 'setTirar', id: s }); assert.equal(m.S.fichas[b.id].besta, 'geral'); });

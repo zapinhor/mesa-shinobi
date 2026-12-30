@@ -8,6 +8,9 @@ Mesa de RPG em tempo real para Shinobi no Sho 4.1b. Site estático, sem servidor
 - **Jogador:** abre o link, escolhe nome e senha e ganha uma ficha.
 - **Backup:** *Baixar mesa .json* guarda fichas, NPCs, cenas, mapas, fotos, rolagens e o resumo das senhas dos jogadores. Não publique esse arquivo.
 
+- **Névoa:** tokens, props e itens cobertos não são enviados aos jogadores. A imagem do mapa é, só fica pintada por cima.
+- **Itens, props, bestiário e notas:** ficam nas abas à esquerda e entram no backup.
+
 **Regras da casa:** Stamina não existe no livro; o máximo padrão é 10 + 3×Vigor e pode ser trocado na ficha.
 
 **Desenvolvimento:** `python3 -m http.server` para abrir e `npm test` para testar as regras.
